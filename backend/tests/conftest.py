@@ -11,8 +11,10 @@ os.environ["ENVIRONMENT"] = "test"
 os.environ["DATABASE_URL"] = os.environ.get(
     "TEST_DATABASE_URL", "postgresql+psycopg://localhost/vocab_test"
 )
-# Never a real model call from tests, whatever .env holds (ADR 0018).
+# Never a real model call from tests, whatever .env holds (ADR 0018). The mentor reads the key
+# itself, so it is blanked too; a test that needs one sets it with monkeypatch.
 os.environ["GENERATION_PROVIDER"] = "demo"
+os.environ["DEEPSEEK_API_KEY"] = ""
 # The ready-made course is hidden in production (ADR 0093); the suite still proves it works.
 os.environ["COURSE_DECKS"] = "true"
 
