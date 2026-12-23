@@ -118,8 +118,9 @@ first opened. An article read once on the website opens offline afterwards. In t
 files are inside the APK already. Existing caches, and how the app syncs, don't change.
 
 ### Back end: one flag
-- **Setting:** `READING_TESTERS` in `core/config.py`, auth subjects separated by commas (a bare
-  Supabase UID or `supabase|<UID>`, as with `CONTENT_EDITORS`).
+- **Setting:** `READING_TESTERS` in `core/config.py`, defaults to `*` (everyone); can also take
+  auth subjects separated by commas (a bare Supabase UID or `supabase|<UID>`, as with
+  `CONTENT_EDITORS`).
 - **API:** `MeOut.reading: bool`, an additive field that older apps ignore.
 - **Data:** no table, migration, API route or sync change.
 

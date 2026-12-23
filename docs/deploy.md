@@ -82,15 +82,13 @@ Learners can say a card is wrong. Reports on the course's cards are shown only t
 
 A report on a teacher's or a learner's own card goes to that deck's author, in the deck's editor. No setting is needed for that.
 
-### 3c. Reading Mode testers (experiment)
-Reading Mode's «Чтение» tab is shown only to the accounts in `READING_TESTERS`, which takes:
-- UIDs (as in 3a);
-- a prefix ending in `*`;
-- `*` alone, for everyone.
+### 3c. Reading Mode
+Reading Mode's «Чтение» tab is available to everyone by default. If `READING_TESTERS` is set in
+Fly, it overrides that default; use `*` to make it available to everyone:
 
 Run:
 ```
-fly secrets set READING_TESTERS=<UID>,<UID> --app slovar-kg
+fly secrets set READING_TESTERS='*' --app slovar-kg
 ```
 Then reload the app. To turn it off, unset the secret.
 

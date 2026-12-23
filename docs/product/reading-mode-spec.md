@@ -1,6 +1,6 @@
 # Reading Mode: product spec (experiment)
 
-**Status:** experiment, shown only to tester accounts (`READING_TESTERS`). The architecture is in
+**Status:** available to everyone (`READING_TESTERS=*` by default). The architecture is in
 [reading-mode-architecture.md](reading-mode-architecture.md); languages beyond Russian are in
 [reading-mode-languages.md](reading-mode-languages.md).
 
@@ -56,7 +56,7 @@ experiment builds the first three steps. *Think* and *Express* come later.
 - **Source sentence:** the card's example is the sentence the word was read in.
 
 ## Who sees it
-Tester accounts only, listed on the server (`READING_TESTERS`, the same pattern as
+Access is controlled on the server by `READING_TESTERS` (defaults to `*`; the same pattern as
 `CONTENT_EDITORS`). For them a fourth tab, **«Чтение»**, appears in the bottom bar, on the
 website and in the Android app alike.
 
