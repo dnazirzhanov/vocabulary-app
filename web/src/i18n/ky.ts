@@ -1370,6 +1370,7 @@ export const ky: Messages = {
   writing: 'Жазуу',
   writingChooseTopic: 'Теманы тандаңыз',
   writingChooseQuestion: 'Суроону тандаңыз',
+  writingChooseType: 'Суроонун түрүн тандаңыз',
   writingLoadError: 'Жүктөө мүмкүн болгон жок. Байланышты текшерип, кайра аракет кылыңыз.',
   writingQuestionsCount: (n: number) => `Суроолор: ${n}`,
   writingEssaysCount: (n: number) => `Эсселер: ${n}`,

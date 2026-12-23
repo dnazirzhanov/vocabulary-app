@@ -1376,6 +1376,7 @@ export const uz: Messages = {
   writing: 'Yozuv',
   writingChooseTopic: 'Mavzuni tanlang',
   writingChooseQuestion: 'Savolni tanlang',
+  writingChooseType: 'Savol turini tanlang',
   writingLoadError: 'Yuklab bo‘lmadi. Internetni tekshirib, qayta urinib ko‘ring.',
   writingQuestionsCount: (n: number) => `Savollar: ${n}`,
   writingEssaysCount: (n: number) => `Insholar: ${n}`,

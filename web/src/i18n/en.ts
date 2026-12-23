@@ -1387,6 +1387,7 @@ export const en: Messages = {
   writing: 'Writing',
   writingChooseTopic: 'Choose a topic',
   writingChooseQuestion: 'Choose a question',
+  writingChooseType: 'Choose a question type',
   writingLoadError: "Couldn't load. Check your connection and try again.",
   writingQuestionsCount: (n: number) => `Questions: ${n}`,
   writingEssaysCount: (n: number) => `Essays: ${n}`,

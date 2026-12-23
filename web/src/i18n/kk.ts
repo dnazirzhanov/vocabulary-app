@@ -1369,6 +1369,7 @@ export const kk: Messages = {
   writing: 'Жазу',
   writingChooseTopic: 'Тақырыпты таңдаңыз',
   writingChooseQuestion: 'Сұрақты таңдаңыз',
+  writingChooseType: 'Сұрақ түрін таңдаңыз',
   writingLoadError: 'Жүктеу мүмкін болмады. Байланысты тексеріп, қайта көріңіз.',
   writingQuestionsCount: (n: number) => `Сұрақтар: ${n}`,
   writingEssaysCount: (n: number) => `Эсселер: ${n}`,

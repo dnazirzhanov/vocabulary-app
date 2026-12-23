@@ -34,6 +34,18 @@ export const ieltsLabel = (name: IeltsCriterionName): string =>
 export const ieltsShort = (name: IeltsCriterionName): string =>
   ({ task_response: 'TR', coherence_cohesion: 'CC', lexical_resource: 'LR', grammatical_range_accuracy: 'GRA' })[name];
 
+/** The exam's five Task 2 types, in the order they're offered. */
+export const TASK_TYPES: readonly TaskType[] = ['opinion', 'discussion', 'advantages', 'problem_solution', 'two_part'];
+
+/** What each type asks, in the exam's own English words: the same in every language, like the prompts. */
+export const taskTypeHint: Record<TaskType, string> = {
+  opinion: 'To what extent do you agree or disagree?',
+  discussion: 'Discuss both views and give your own opinion.',
+  advantages: 'Do the advantages outweigh the disadvantages?',
+  problem_solution: 'What are the causes? What solutions can you suggest?',
+  two_part: 'Two direct questions, e.g. Why is this happening? Is it positive or negative?',
+};
+
 export const taskTypeLabel = (type: TaskType): string =>
   ({
     opinion: t.writingTypeOpinion,

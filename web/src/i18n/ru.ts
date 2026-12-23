@@ -1393,6 +1393,7 @@ export const ru = {
   writing: 'Письмо',
   writingChooseTopic: 'Выберите тему',
   writingChooseQuestion: 'Выберите вопрос',
+  writingChooseType: 'Выберите тип вопроса',
   writingLoadError: 'Не удалось загрузить. Проверьте соединение и попробуйте ещё раз.',
   writingQuestionsCount: (n: number) => `Вопросов: ${n}`,
   writingEssaysCount: (n: number) => `Эссе: ${n}`,

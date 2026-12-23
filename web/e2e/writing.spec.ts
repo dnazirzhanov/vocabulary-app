@@ -42,9 +42,41 @@ async function openQuestion(page: import('@playwright/test').Page) {
   await page.goto('/');
   await page.getByRole('button', { name: 'Письмо', exact: true }).click();
   await page.getByRole('button', { name: /^Food & Diet/ }).click();
-  // IELTS Task 2 questions (ADR 0081, 0090): the first of Food & Diet.
+  // A topic's question types first, then that type's questions.
+  await page.getByRole('button', { name: /^Мнение/ }).click();
+  // IELTS Task 2 questions (ADR 0081, 0090): the first opinion question of Food & Diet.
   await page.getByRole('button', { name: /cooking at home/ }).click();
 }
+
+test('a topic offers its question types, and a type shows only its questions', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Письмо', exact: true }).click();
+  await page.getByRole('button', { name: /^Food & Diet/ }).click();
+  await expect(page.getByText('Выберите тип вопроса')).toBeVisible();
+
+  // Food & Diet has two opinion questions, one each of three other types, and no two-question one:
+  // a type the topic lacks isn't offered.
+  const types = page.getByRole('main').getByRole('listitem');
+  await expect(types).toHaveCount(4);
+  await expect(types.nth(0)).toContainText('Мнение');
+  await expect(types.nth(0)).toContainText('Вопросов: 2');
+  await expect(types.nth(0)).toContainText('To what extent do you agree or disagree?');
+  await expect(page.getByRole('button', { name: /^Два вопроса/ })).toHaveCount(0);
+
+  // A type: only its questions, under the topic's name.
+  await page.getByRole('button', { name: /^Мнение/ }).click();
+  await expect(page.getByRole('heading', { name: 'Мнение' })).toBeVisible();
+  const questions = page.getByRole('main').getByRole('listitem');
+  await expect(questions).toHaveCount(2);
+  for (const text of await questions.allTextContents()) expect(text).toContain('agree or disagree');
+
+  // Back climbs: the type's questions → the topic's types → home.
+  await page.getByRole('button', { name: /Назад/ }).click();
+  await expect(page.getByText('Выберите тип вопроса')).toBeVisible();
+  await page.getByRole('button', { name: /Назад/ }).click();
+  await expect(page.getByText('Выберите тему')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
 
 test('topics, questions, then a written answer comes back as feedback', async ({ page }) => {
   let body: Record<string, unknown> = {};
