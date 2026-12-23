@@ -1373,6 +1373,7 @@ export const tg: Messages = {
   writing: 'Навиштан',
   writingChooseTopic: 'Мавзӯъро интихоб кунед',
   writingChooseQuestion: 'Саволро интихоб кунед',
+  writingChooseType: 'Навъи саволро интихоб кунед',
   writingLoadError: 'Боргирӣ нашуд. Пайвастшавиро санҷед ва бори дигар кӯшиш кунед.',
   writingQuestionsCount: (n: number) => `Саволҳо: ${n}`,
   writingEssaysCount: (n: number) => `Иншоҳо: ${n}`,
