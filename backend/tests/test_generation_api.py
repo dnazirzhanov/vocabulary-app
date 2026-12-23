@@ -359,3 +359,9 @@ def test_a_word_has_one_key_however_it_is_written() -> None:
         assert word_key(one) == word_key(other), (one, other)
     for word in ("glass", "bus", "crisis", "status", "flooding"):
         assert word_key(word) == word, word
+
+
+def test_a_key_in_dotenv_never_reaches_the_tests() -> None:
+    # The mentor calls DeepSeek whenever there is a key; a developer's own key in .env would make
+    # the suite talk to the real model and fail on its replies (tests/conftest.py blanks it).
+    assert not Settings().deepseek_api_key
