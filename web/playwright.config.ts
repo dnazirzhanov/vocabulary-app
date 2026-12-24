@@ -3,16 +3,24 @@ import { defineConfig } from '@playwright/test';
 const ci = Boolean(process.env.CI);
 // CI tests the production build (no on-demand compiling, and it is what ships);
 // locally the tests reuse the `make dev` server if it is running.
-const webUrl = ci ? 'http://localhost:4173' : 'http://localhost:5173';
+// E2E_PORT: the production build as in CI, on servers of this run's own (that port and the next
+// two), never reusing one that runs: on the usual ports it could be another checkout's, and the
+// tests would pass or fail on that code (.claude/skills/verify).
+const own = Number(process.env.E2E_PORT) || null;
+const apiPort = own ?? 8000;
+if (own) process.env.API_PORT = String(own); // read by vite.config.ts and the tests
+const builds = `node_modules/.e2e/${own}`;
+const reuse = !ci && !own;
+const webUrl = own ? `http://localhost:${own + 1}` : ci ? 'http://localhost:4173' : 'http://localhost:5173';
 
 // The sign-in screen only exists in a build made with Supabase auth, so it gets its own web server.
 // Supabase itself is replaced by mocked network responses (e2e/auth.spec.ts); nothing listens on this URL.
 // Uncommon ports, and --strictPort: another project's dev server on a common port must never be
 // mistaken for this one.
-const authUrl = ci ? 'http://localhost:4174' : 'http://localhost:5199';
+const authUrl = own ? `http://localhost:${own + 2}` : ci ? 'http://localhost:4174' : 'http://localhost:5199';
 // Working offline needs the service worker, which only a production build has (ADR 0060). CI's app
 // build already is one; locally it gets its own build and port.
-const offlineUrl = ci ? 'http://localhost:4173' : 'http://localhost:4175';
+const offlineUrl = own ? webUrl : ci ? 'http://localhost:4173' : 'http://localhost:4175';
 const authEnv = {
   VITE_AUTH_MODE: 'supabase',
   VITE_SUPABASE_URL: 'http://localhost:54321',
@@ -39,7 +47,7 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: 'uv run uvicorn app.main:app --port 8000',
+      command: `uv run uvicorn app.main:app --port ${apiPort}`,
       cwd: '../backend',
       // Reading Mode is for testers (READING_TESTERS); the reading tests sign in as these.
       // The Mentor tab is likewise gated (MENTOR_TESTERS) so narrow-phone layouts stay sized for
@@ -59,11 +67,19 @@ export default defineConfig({
         // Force demo replies in mentor chat so e2e tests are deterministic and cost-free.
         MENTOR_CHAT_DEMO: 'true',
       } as Record<string, string>,
-      url: 'http://localhost:8000/api/health/ready',
-      reuseExistingServer: !ci,
+      url: `http://localhost:${apiPort}/api/health/ready`,
+      reuseExistingServer: reuse,
     },
-    { command: ci ? 'npm run build && npm run preview' : 'npm run dev', url: webUrl, reuseExistingServer: !ci },
-    ...(ci
+    {
+      command: own
+        ? `npx vite build --outDir ${builds}/app && npx vite preview --port ${own + 1} --strictPort --outDir ${builds}/app`
+        : ci
+          ? 'npm run build && npm run preview'
+          : 'npm run dev',
+      url: webUrl,
+      reuseExistingServer: reuse,
+    },
+    ...(ci || own
       ? []
       : [
           {
@@ -74,12 +90,14 @@ export default defineConfig({
           },
         ]),
     {
-      command: ci
-        ? 'npx vite build --outDir dist-auth && npx vite preview --port 4174 --outDir dist-auth'
-        : 'npx vite --port 5199 --strictPort',
+      command: own
+        ? `npx vite build --outDir ${builds}/auth && npx vite preview --port ${own + 2} --strictPort --outDir ${builds}/auth`
+        : ci
+          ? 'npx vite build --outDir dist-auth && npx vite preview --port 4174 --outDir dist-auth'
+          : 'npx vite --port 5199 --strictPort',
       env: authEnv,
       url: authUrl,
-      reuseExistingServer: !ci,
+      reuseExistingServer: reuse,
     },
   ],
 });
