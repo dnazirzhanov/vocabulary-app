@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.db import get_engine
 from app.services.speaking import jobs as jobs_svc
+from app.services.speaking import recovery
 from app.services.speaking.orchestration import run_assess_job
 from app.services.speaking.storage import StorageClient, get_storage
 
@@ -56,6 +57,7 @@ def run_worker(poll_interval: float = POLL_INTERVAL_SECONDS) -> None:
         log.info("LANGUAGE_TOOL_URL not set; using OpenAI LLM for grammar checking.")
 
     log.info("Speaking worker starting (id=%s)", worker_id)
+    recover(engine)
     while _running:
         did_work = _process_one(
             engine,
@@ -68,6 +70,17 @@ def run_worker(poll_interval: float = POLL_INTERVAL_SECONDS) -> None:
         )
         if not did_work:
             time.sleep(poll_interval)
+
+
+def recover(engine: Engine) -> int:
+    """At start (after every deploy and change of a secret): answers that failed on our side in
+    the last days go back in the queue, so fixing a key brings them back (ADR 0102)."""
+    with Session(engine) as db:
+        count = recovery.requeue_recent(db, datetime.now(UTC))
+        db.commit()
+    if count:
+        log.info("Requeued %d answer(s) that failed on our side.", count)
+    return count
 
 
 def _process_one(
@@ -112,6 +125,9 @@ def _process_one(
                 db.commit()
         except Exception as exc:
             log.exception("Job %s failed: %s", job.id, exc)
+            # Undo the half-done run first: it may hold the rows' locks (the session marked
+            # «processing»), and the failure below is written from another connection.
+            db.rollback()
             with Session(engine) as err_db:
                 err_job = err_db.get(type(job), job.id)
                 if err_job is not None:
@@ -123,7 +139,11 @@ def _process_one(
                         session = err_db.get(SpeakingSession, err_job.session_id)
                         if session and session.status not in ("done", "failed"):
                             session.status = "failed"
-                            session.failure_reason = "worker_error"
+                            session.failure_reason = (
+                                exc.reason
+                                if isinstance(exc, recovery.ServiceBusy)
+                                else recovery.WORKER_ERROR
+                            )
                             session.completed_at = datetime.now(UTC)
                     err_db.commit()
         return True

@@ -1,7 +1,8 @@
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { t, uiLanguage } from '../i18n/index.ts';
 import { PronunciationBreakdown } from './PronunciationBreakdown.tsx';
 import { Recording } from './Recording.tsx';
+import { getSession, retrySession } from './api.ts';
 import type { FeedbackItem, SpeakingAssessment, SpeakingQuestion, SpeakingSessionDetail } from './api.ts';
 import { pausesOf, seconds, timeline } from './timeline.ts';
 import styles from './EvaluationScreen.module.css';
@@ -12,6 +13,8 @@ interface EvaluationScreenProps {
   question: SpeakingQuestion;
   onBack: () => void;
 }
+
+const POLL_MS = 2000;
 
 type SkillKey = 'pronunciation' | 'fluency' | 'vocabulary' | 'grammar' | 'coherence';
 
@@ -29,9 +32,42 @@ const label = (key: SkillKey) =>
  * The feedback on one spoken answer: the overall score, then the five categories. Each opens to
  * its own facts and its own advice; nothing is repeated below them.
  */
-export function EvaluationScreen({ session, question, onBack }: EvaluationScreenProps) {
+export function EvaluationScreen({ session: opened, question, onBack }: EvaluationScreenProps) {
+  const [session, setSession] = useState(opened);
   const a = session.assessment;
   const [open, setOpen] = useState<SkillKey | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [askFailed, setAskFailed] = useState(false);
+  const waiting = session.status === 'uploaded' || session.status === 'processing';
+
+  // Being assessed (again): ask until it is done or has failed.
+  useEffect(() => {
+    if (!waiting) return;
+    let left = false;
+    const timer = setInterval(() => {
+      getSession(session.id)
+        .then((latest) => {
+          if (!left) setSession(latest);
+        })
+        .catch(() => undefined); // no connection for a moment: ask again
+    }, POLL_MS);
+    return () => {
+      left = true;
+      clearInterval(timer);
+    };
+  }, [waiting, session.id]);
+
+  const assessAgain = async () => {
+    setAsking(true);
+    setAskFailed(false);
+    try {
+      setSession(await retrySession(session.id));
+    } catch {
+      setAskFailed(true);
+    } finally {
+      setAsking(false);
+    }
+  };
 
   return (
     <main className={styles.screen}>
@@ -58,6 +94,23 @@ export function EvaluationScreen({ session, question, onBack }: EvaluationScreen
       {session.audio && (
         <div className={styles.recording}>
           <Recording sessionId={session.id} durationMs={session.audio.duration_ms} label={t.speakingYourRecording} />
+        </div>
+      )}
+
+      {waiting && (
+        <p role="status" className={styles.outcome}>
+          {t.speakingAssessmentComingSoon}
+        </p>
+      )}
+      {session.status === 'failed' && !a && (
+        <div className={styles.outcome}>
+          <p role="alert">{session.can_retry ? t.speakingFailedOurSide : t.speakingEvalFailed}</p>
+          {session.can_retry && (
+            <button type="button" className={styles.again} onClick={() => void assessAgain()} disabled={asking}>
+              {t.speakingAssessAgain}
+            </button>
+          )}
+          {askFailed && <p role="alert">{t.speakingAssessAgainFailed}</p>}
         </div>
       )}
 

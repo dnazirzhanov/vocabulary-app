@@ -67,8 +67,16 @@ def transcribe(audio_bytes: bytes, mime_type: str, api_key: str) -> TranscriptRe
         raise TranscriptionError("auth_failed", "Whisper authentication failed.") from exc
     except openai.RateLimitError as exc:
         raise TranscriptionError("rate_limited", "Whisper rate limit reached.") from exc
+    except openai.PermissionDeniedError as exc:
+        # The account may not use the model (a project's limits, a region): ours, like a bad key.
+        raise TranscriptionError("auth_failed", "Whisper permission denied.") from exc
     except openai.APIStatusError as exc:
-        raise TranscriptionError("api_error", f"Whisper API error: {exc.status_code}") from exc
+        if exc.status_code >= 500 or exc.status_code in (408, 409):
+            raise TranscriptionError("api_error", f"Whisper API error: {exc.status_code}") from exc
+        # Any other 4xx is about what was sent: the recording (a format or length Whisper refuses).
+        raise TranscriptionError(
+            "audio_rejected", f"Whisper refused the audio: {exc.status_code}"
+        ) from exc
     except openai.APIConnectionError as exc:
         raise TranscriptionError("connection_error", "Could not connect to Whisper.") from exc
 

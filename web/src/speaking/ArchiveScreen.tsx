@@ -127,7 +127,7 @@ export function ArchiveScreen({ onOpen, onBack }: Props) {
                   type="button"
                   className={styles.open}
                   onClick={() => void open(a)}
-                  disabled={a.status !== 'done' || !q || opening === a.id}
+                  disabled={a.status === 'created' || !q || opening === a.id}
                 >
                   <span className={styles.when}>{when(a.started_at)}</span>
                   <span className={styles.question}>{text}</span>

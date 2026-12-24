@@ -113,6 +113,15 @@ def get_session(session_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Sess
     return sessions_svc.read(db, user, session_id)
 
 
+@router.post("/speaking/sessions/{session_id}/retry", dependencies=[Depends(_require_speaking)])
+def retry_session(
+    session_id: uuid.UUID, user: CurrentUser, db: DbSession, now: Now
+) -> SessionDetailOut:
+    """The same recording assessed again, after a failure on our side (ADR 0102). No limit of
+    its own: it is refused once the answer is assessed, and a refusal costs nothing."""
+    return sessions_svc.retry(db, user, session_id, now)
+
+
 @router.get("/speaking/sessions/{session_id}/audio", dependencies=[Depends(_require_speaking)])
 def get_audio(
     session_id: uuid.UUID,
