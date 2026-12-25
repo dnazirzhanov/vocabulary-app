@@ -31,6 +31,7 @@ from urllib.parse import parse_qsl
 
 import httpx2
 import jwt
+import openai
 import pytest
 import uvicorn
 from fastapi import FastAPI
@@ -42,7 +43,7 @@ from app.api.push import get_sender
 from app.core import ratelimit
 from app.core.config import Settings, get_settings
 from app.core.errors import ApiError
-from app.services import cleanup, reminders, words
+from app.services import cleanup, mentor, reminders, words
 from app.services.generation import _LANGUAGES
 from app.services.shadowing import captions, youtube
 from app.services.speaking import orchestration
@@ -55,6 +56,8 @@ from app.workers import speaking_worker
 BINARY = os.environ.get("RUST_SERVER")
 _EVALUATOR = evaluator._ask
 _VOICE = tts.synthesize
+_OPENAI = openai.OpenAI
+_MENTOR = {name: getattr(mentor, name) for name in ("_stream_with_tools", "_call_deepseek")}
 _PIPELINE = {
     name: getattr(orchestration, name)
     for name in (
@@ -119,11 +122,16 @@ class _Current:
 
     def _deepseek(self, _: Any, body: bytes) -> tuple[int, Any]:
         """The model's service: what the test put in its place, asked through the real prompt."""
-        messages = json.loads(body)["messages"]
+        asked = json.loads(body)
+        messages = asked["messages"]
         system, prompt = (message["content"] for message in messages[:2])
+        if asked.get("stream"):
+            return 200, _streamed(asked)
         try:
             if "IELTS Writing examiner" in system:
                 content = evaluator._ask(system, prompt, get_settings())
+            elif system.startswith(("Summarise this chat", "It is now")):
+                content = _asked_whole(system, messages[1:])
             else:
                 content = _drafted(self.provider(), messages)
         except ApiError as error:
@@ -258,6 +266,37 @@ class _Current:
         return self.app.dependency_overrides.get(get_provider) if self.app else None
 
 
+def _asked_whole(system: str, messages: list[Any]) -> str:
+    """An answer of the mentor's in one piece, or a chat's summary."""
+    if mentor._call_deepseek is _MENTOR["_call_deepseek"]:
+        raise ApiError(502, "mentor_failed", "no test put one here")
+    return mentor._call_deepseek(system, messages, get_settings())
+
+
+def _streamed(asked: dict[str, Any]) -> bytes:
+    """The mentor's model, answering piece by piece: the function a test put in its place, or its
+    fake client, which is given exactly what Rust sent."""
+    messages = asked["messages"]
+    pieces: list[Any] = []
+    if mentor._stream_with_tools is not _MENTOR["_stream_with_tools"]:
+        nothing: Any = None
+        for event in mentor._stream_with_tools(
+            messages[0]["content"], messages[1:], get_settings(), nothing, []
+        ):
+            pieces.append({"choices": [{"delta": {"content": event["delta"]}}]})
+    elif openai.OpenAI is not _OPENAI:
+        for chunk in openai.OpenAI().chat.completions.create(**asked):
+            pieces.append(_plain(chunk))
+    lines = [f"data: {json.dumps(piece)}\n\n" for piece in pieces]
+    return "".join([*lines, "data: [DONE]\n\n"]).encode()
+
+
+def _plain(value: Any) -> Any:
+    if isinstance(value, SimpleNamespace):
+        return {name: _plain(inner) for name, inner in vars(value).items()}
+    return [_plain(inner) for inner in value] if isinstance(value, list) else value
+
+
 def _faked(name: str) -> Any:
     """What the test put in the pipeline's place of this name; the real one is never asked."""
     found = getattr(orchestration, name)
@@ -367,7 +406,7 @@ class RustServer:
         assert self.process.stdout is not None
         for line in self.process.stdout:
             entry = json.loads(line)
-            if entry.get("level") == "ERROR":
+            if entry.get("level") != "INFO":
                 print(line, end="")  # pytest shows it with the failing test
             self.log.append(line)
 
@@ -375,12 +414,13 @@ class RustServer:
         """The settings the test has now, there too."""
         now = _values(settings)
         changed = {key: value for key, value in now.items() if value != self.first[key]}
+        # Always, so that no test reaches the real one, whatever key it sets.
+        changed["deepseek_url"] = f"{self.here}/deepseek"
         if self.current.provider is not None:
             # A test's own drafting provider: reached as the model's service is.
             changed["generation_provider"] = "deepseek"
         if self.current.provider is not None or evaluator._ask is not _EVALUATOR:
             changed["deepseek_api_key"] = "test"
-            changed["deepseek_url"] = f"{self.here}/deepseek"
         if tts.synthesize is not _VOICE:
             changed["azure_speech_key"] = "test"
         if settings.auth_mode == "jwt":

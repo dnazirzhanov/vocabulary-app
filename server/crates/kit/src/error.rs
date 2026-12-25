@@ -50,10 +50,6 @@ impl Error {
         self.db_code() == Some("23505")
     }
 
-    pub fn is_foreign_key(&self) -> bool {
-        self.db_code() == Some("23503")
-    }
-
     fn db_code(&self) -> Option<&str> {
         let error = self.source.as_ref()?.downcast_ref::<tokio_postgres::Error>()?;
         error.code().map(tokio_postgres::error::SqlState::code)

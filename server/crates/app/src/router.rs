@@ -23,6 +23,7 @@ pub fn router(app: App) -> Router {
         .merge(crate::groups::routes())
         .merge(crate::internal::routes())
         .merge(crate::me::routes())
+        .merge(crate::mentor::routes())
         .merge(crate::promise::routes())
         .merge(crate::push::routes())
         .merge(crate::reading::routes())

@@ -3,9 +3,6 @@
 //! `slovar` serves the API and the web app, and assesses recorded answers (`SPEAKING_AT_ONCE`);
 //! `slovar release` prepares the database for this version: migrations, then content.
 
-// Until the coach and Speaking are here too: some of what they need already is.
-#![allow(dead_code)]
-
 mod account;
 mod ai;
 mod bank;
@@ -18,6 +15,7 @@ mod groups;
 mod internal;
 mod locale;
 mod me;
+mod mentor;
 mod promise;
 mod push;
 mod reading;
@@ -112,5 +110,41 @@ async fn asked_to_stop() {
     tokio::select! {
         _ = terminate.recv() => {}
         _ = tokio::signal::ctrl_c() => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    /// People-facing text lives in `locale.rs` in all six languages, and nowhere else: one written
+    /// where it is used is a text five languages don't have. Comments and tests may say anything.
+    fn stray_text(dir: &Path, found: &mut Vec<String>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                stray_text(&path, found);
+                continue;
+            }
+            // `demo.rs` stands in for the model in development: it reads Russian, and says none.
+            let apart = ["locale.rs", "mentor/demo.rs"].iter().any(|name| path.ends_with(name));
+            if apart || path.extension().is_none_or(|e| e != "rs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            for (at, line) in text.lines().take_while(|line| !line.starts_with("#[cfg(test)]")).enumerate() {
+                let code = line.split("//").next().unwrap_or_default();
+                if code.chars().any(|c| ('\u{400}'..='\u{4ff}').contains(&c)) {
+                    found.push(format!("{}:{}: {}", path.display(), at + 1, line.trim()));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn people_facing_text_is_in_locale_only() {
+        let mut found = Vec::new();
+        stray_text(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut found);
+        assert!(found.is_empty(), "{found:#?}");
     }
 }

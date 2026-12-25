@@ -1,18 +1,24 @@
 //! What only the scheduler asks for, with the shared secret; to anyone else it does not exist.
 
 use crate::cleanup::{self, Cleaned};
+use crate::mentor::metrics::{self, Week};
 use crate::push::reminders::{self, Sent};
 use axum::extract::{FromRequestParts, State};
 use axum::http::HeaderMap;
 use axum::http::request::Parts;
-use axum::routing::post;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use jiff::Timestamp;
+use serde::Deserialize;
 use sha2::{Digest, Sha256};
+use slovar_kit::input::Query;
 use slovar_kit::{App, Error, Result, cx};
 
 pub fn routes() -> Router<App> {
-    Router::new().route("/api/internal/cleanup", post(clean_up)).route("/api/internal/reminders", post(send_reminders))
+    Router::new()
+        .route("/api/internal/cleanup", post(clean_up))
+        .route("/api/internal/reminders", post(send_reminders))
+        .route("/api/internal/mentor-metrics", get(mentor_metrics))
 }
 
 /// The scheduler, and the moment it asks at.
@@ -44,4 +50,18 @@ async fn clean_up(Scheduler(now): Scheduler, State(app): State<App>) -> Result<J
 /// Every hour: each learner's own clock decides who gets what (ADR 0042).
 async fn send_reminders(Scheduler(now): Scheduler, State(app): State<App>) -> Result<Json<Sent>> {
     Ok(Json(reminders::send_all(&app, now).await?))
+}
+
+#[derive(Deserialize)]
+struct Weeks {
+    weeks: Option<i64>,
+}
+
+/// Whether the mentor works, week by week (ADR 0078).
+async fn mentor_metrics(
+    Scheduler(now): Scheduler,
+    State(app): State<App>,
+    Query(asked): Query<Weeks>,
+) -> Result<Json<Vec<Week>>> {
+    Ok(Json(metrics::weekly(&app.db().await?, now, asked.weeks.unwrap_or(4)).await?))
 }

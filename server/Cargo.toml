@@ -50,6 +50,8 @@ unwrap_used = "warn"
 type_complexity = "allow"
 print_stdout = "deny"
 await_holding_lock = "deny"
+# A future this big overflows a stack sooner or later: `Box::pin` it.
+large_futures = "deny"
 
 # Everyday builds: our code quick to compile, the libraries (built once) quick to run.
 [profile.dev]

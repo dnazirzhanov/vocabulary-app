@@ -36,11 +36,20 @@ macro_rules! record {
 ///
 /// When several fail, the one written first is the answer, whichever the database returned first:
 /// «not found» before «not allowed» is a decision, never a race.
+///
+/// Each query waits in memory of its own rather than inside its caller: a screen that asks for
+/// screens of queries would otherwise grow until a thread's stack is full, which ends the process.
 #[macro_export]
 macro_rules! together {
     ($($query:expr),+ $(,)?) => {
-        $crate::db::Together::result($crate::tokio::join!(biased; $(async { $query.await }),+))
+        $crate::db::Together::result($crate::tokio::join!(biased; $($crate::db::apart(async { $query.await })),+))
     };
+}
+
+pub fn apart<'a, T>(
+    query: impl Future<Output = T> + Send + 'a,
+) -> std::pin::Pin<Box<dyn Future<Output = T> + Send + 'a>> {
+    Box::pin(query)
 }
 
 /// Several results as one: all the values, or the first failure in the order written.

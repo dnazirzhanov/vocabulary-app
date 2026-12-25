@@ -5,6 +5,7 @@
 //! `web/src/study/vectors.json` (`tests/vectors.rs`).
 
 pub mod cards;
+pub mod coach;
 pub mod days;
 pub mod fsrs;
 pub mod groups;

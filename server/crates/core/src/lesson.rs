@@ -2,7 +2,6 @@
 //! learned comes back a few cards later. A spelling lesson (ADR 0016) is one card per word.
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
 
 pub const REVIEW_CARDS: i64 = 30;
 pub const HARD_CARDS: i64 = 10;
@@ -47,11 +46,6 @@ impl Step {
     pub fn is_spelling(&self) -> bool {
         self.kind == Kind::Spelling
     }
-}
-
-/// The next words of the deck not met yet, in its order.
-pub fn pick_new(deck: &[String], met: &HashSet<String>, limit: usize) -> Vec<String> {
-    deck.iter().filter(|word| !met.contains(*word)).take(limit).cloned().collect()
 }
 
 pub fn plan_cards(due: &[String], new: &[String]) -> Vec<Step> {
