@@ -80,7 +80,7 @@ record! {
     struct Row {
         reading_ref: String,
         text: String,
-        options: Option<Jsonb<Vec<String>>>,
+        options: Option<Jsonb<Option<Vec<String>>>>,
         answer: Option<i16>,
         min_words: Option<i16>,
         max_words: Option<i16>,
@@ -112,7 +112,7 @@ async fn asked(db: &Db, user: Uuid, reference: &str) -> Result<Option<Asked>> {
     Ok(db.first::<Row>(SQL, &[&id, &user]).await?.map(|row| Asked {
         reading_ref: row.reading_ref,
         text: row.text,
-        options: row.options.map(|options| options.0).unwrap_or_default(),
+        options: row.options.and_then(|options| options.0).unwrap_or_default(),
         right: row.answer,
         min: row.min_words.unwrap_or(1),
         max: row.max_words.unwrap_or(1),

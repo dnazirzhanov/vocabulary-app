@@ -17,3 +17,18 @@ pub mod promise;
 pub mod reading;
 pub mod speech;
 pub mod spelling;
+
+/// `value` to this many decimals: the nearest to what it really is. Multiplying first would make
+/// 0.15, which is a little less than that, a tie, and round it up.
+pub fn rounded(value: f64, decimals: usize) -> f64 {
+    format!("{value:.decimals$}").parse().unwrap_or(value)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_number_is_rounded_as_it_is_not_as_it_is_written() {
+        assert_eq!([0.15, 0.25, 2.675, 33.333].map(|n| super::rounded(n, 1)), [0.1, 0.2, 2.7, 33.3]);
+        assert_eq!(super::rounded(2.675, 2), 2.67);
+    }
+}

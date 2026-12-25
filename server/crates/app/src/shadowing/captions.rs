@@ -83,9 +83,10 @@ pub async fn transcript(mut cx: Cx, Body(asked): Body<Asked>) -> Result<Json<Tra
     if let Some(kept) = cx.db.opt(KEPT, &[&id]).await? {
         let kind: String = kept.try_get(0)?;
         if kind != "none" {
-            let words = kept.try_get::<_, Option<Jsonb<Vec<Cue>>>>(2)?.filter(|_| kind == "manual");
+            let words = kept.try_get::<_, Option<Jsonb<Option<Vec<Cue>>>>>(2)?.and_then(|words| words.0);
+            let words = words.filter(|_| kind == "manual");
             let cues = kept.try_get::<_, Jsonb<Vec<Cue>>>(1)?.0;
-            return Ok(Json(Transcript { cues, words: words.map(|words| words.0), kind }));
+            return Ok(Json(Transcript { cues, words, kind }));
         }
         if cx.now.duration_since(kept.try_get::<_, At>(3)?.0) < SignedDuration::from_hours(1) {
             return Err(no_captions());

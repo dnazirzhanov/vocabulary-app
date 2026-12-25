@@ -94,18 +94,24 @@ pub struct Db {
     /// Always there until dropped, but for [`Db::let_go`].
     conn: Option<Object>,
     usage: Arc<Usage>,
-    /// BEGIN is asked for and goes with the next query, so it costs no trip of its own.
+    /// What was asked for and goes with the next query, so it costs no trip of its own.
     begin: AtomicBool,
+    savepoint: AtomicBool,
+    /// A savepoint is there: the next one takes its place.
+    saved: AtomicBool,
     in_transaction: AtomicBool,
 }
 
 pub fn pool(url: &str, connections: usize) -> Result<Pool> {
     let mut config: tokio_postgres::Config = url.parse()?;
     // Dates and hours in SQL must not depend on the database server's own zone.
-    config.options("-c timezone=UTC");
+    // Compiling a query (JIT) takes longer than any of ours takes to run.
+    config.options("-c timezone=UTC -c jit=off -c plan_cache_mode=force_generic_plan");
     config.connect_timeout(Duration::from_secs(5)).keepalives_idle(Duration::from_secs(60));
     let manager = Manager::from_config(config, tls(), ManagerConfig { recycling_method: RecyclingMethod::Fast });
     let builder = Pool::builder(manager).max_size(connections).runtime(Runtime::Tokio1);
+    // The one used last is asked next: it has the plans of our queries, others would make them anew.
+    let builder = builder.queue_mode(deadpool_postgres::QueueMode::Lifo);
     // Waiting longer than this helps nobody: refuse, and the app asks again.
     let waits = builder.wait_timeout(Some(Duration::from_secs(5))).create_timeout(Some(Duration::from_secs(8)));
     waits.build().map_err(Error::internal)
@@ -114,7 +120,14 @@ pub fn pool(url: &str, connections: usize) -> Result<Pool> {
 impl Db {
     pub async fn open(pool: &Pool, usage: Arc<Usage>) -> Result<Self> {
         let conn = Some(pool.get().await?);
-        Ok(Self { conn, usage, begin: AtomicBool::new(false), in_transaction: AtomicBool::new(false) })
+        Ok(Self {
+            conn,
+            usage,
+            begin: AtomicBool::new(false),
+            savepoint: AtomicBool::new(false),
+            saved: AtomicBool::new(false),
+            in_transaction: AtomicBool::new(false),
+        })
     }
 
     fn conn(&self) -> &Object {
@@ -205,18 +218,25 @@ impl Db {
 
     async fn end(&self, how: &str) -> Result<()> {
         let never_began = self.begin.swap(false, Relaxed);
+        self.savepoint.store(false, Relaxed);
+        self.saved.store(false, Relaxed);
         if self.in_transaction.swap(false, Relaxed) && !never_began {
             self.send(self.conn().batch_execute(how)).await?;
         }
         Ok(())
     }
 
-    /// A place to come back to when a change is refused, inside a transaction.
-    pub async fn savepoint(&self) -> Result<()> {
-        self.send(self.conn().batch_execute("SAVEPOINT here")).await
+    /// A place to come back to when a change is refused, inside a transaction. There is one: a
+    /// new one takes the place of the last.
+    pub fn savepoint(&self) {
+        self.savepoint.store(true, Relaxed);
     }
 
     pub async fn back_to_savepoint(&self) -> Result<()> {
+        // Still only asked for: nothing has been done since.
+        if self.savepoint.swap(false, Relaxed) {
+            return Ok(());
+        }
         self.send(self.conn().batch_execute("ROLLBACK TO SAVEPOINT here")).await
     }
 
@@ -226,11 +246,22 @@ impl Db {
         if self.usage.waiting.fetch_add(1, Relaxed) == 0 {
             self.usage.trips.fetch_add(1, Relaxed);
         }
-        let result = if self.begin.swap(false, Relaxed) {
-            let (began, result) = tokio::join!(self.conn().batch_execute("BEGIN"), query);
-            began.and(result)
-        } else {
-            query.await
+        let first = match (self.begin.swap(false, Relaxed), self.savepoint.swap(false, Relaxed)) {
+            (false, false) => None,
+            (true, false) => Some("BEGIN"),
+            (true, true) => Some("BEGIN; SAVEPOINT here"),
+            (false, true) if self.saved.load(Relaxed) => Some("RELEASE SAVEPOINT here; SAVEPOINT here"),
+            (false, true) => Some("SAVEPOINT here"),
+        };
+        if first.is_some_and(|first| first.ends_with("here")) {
+            self.saved.store(true, Relaxed);
+        }
+        let result = match first {
+            Some(first) => {
+                let (went, result) = tokio::join!(self.conn().batch_execute(first), query);
+                went.and(result)
+            }
+            None => query.await,
         };
         if self.usage.waiting.fetch_sub(1, Relaxed) == 1 {
             self.usage.micros.fetch_add(started.elapsed().as_micros() as u64, Relaxed);

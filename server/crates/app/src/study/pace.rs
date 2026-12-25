@@ -9,6 +9,7 @@ use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 use slovar_core::days;
 use slovar_core::pace::{self as rules, Change, Recall};
+use slovar_core::rounded;
 use slovar_kit::auth::User;
 use slovar_kit::input::{Int, Path, Query, Text};
 use slovar_kit::{App, At, Body, Cx, Db, Result, together};
@@ -118,7 +119,7 @@ pub async fn view(cx: &Cx, deck_id: &str) -> Result<Json<PaceOut>> {
             kind: found.change,
             value: found.value,
             reason: found.reason,
-            achieved_per_day: found.achieved_per_day.map(rules::tenths),
+            achieved_per_day: found.achieved_per_day.map(|words| rounded(words, 1)),
             recall_percent: found.recall.map(|recall| (recall * 100.0).round_ties_even() as i64),
         }),
         course: deck.is_course(),

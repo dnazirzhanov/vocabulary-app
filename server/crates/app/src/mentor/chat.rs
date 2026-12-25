@@ -71,7 +71,14 @@ record! {
 
 record! {
     #[derive(Serialize)]
-    struct Message { role: String, content: String, created_at: At, parts: Value }
+    struct Message {
+        role: String,
+        content: String,
+        created_at: At,
+        /// The tool steps with their cards; the app before chats doesn't know them.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        parts: Option<Value>,
+    }
 }
 
 async fn list(cx: Cx) -> Result<Json<Vec<Conversation>>> {
@@ -98,7 +105,7 @@ async fn latest(cx: &Cx) -> Result<Option<Conversation>> {
 
 /// In order, without a question whose answer never came.
 async fn messages_of(db: &Db, conversation: Uuid) -> Result<Vec<Message>> {
-    const SQL: &str = "SELECT role, content, created_at, coalesce(parts, '[]'::jsonb) AS parts FROM mentor_messages
+    const SQL: &str = "SELECT role, content, created_at, coalesce(nullif(parts, 'null'::jsonb), '[]'::jsonb) AS parts FROM mentor_messages
         WHERE conversation_id = $1 ORDER BY created_at";
     let mut messages: Vec<Message> = db.all(SQL, &[&conversation]).await?;
     if messages.last().is_some_and(|message| message.role == "user") {
@@ -146,6 +153,7 @@ async fn history(cx: Cx) -> Result<Json<History>> {
         None => Vec::new(),
     };
     messages.drain(..messages.len().saturating_sub(20));
+    messages.iter_mut().for_each(|message| message.parts = None);
     Ok(Json(History { messages }))
 }
 
@@ -221,7 +229,7 @@ fn failed(failure: Failure) -> Error {
 /// What the model reads: who the learner is, what the mentor remembers, the chat so far (each
 /// question marked with when it was asked, so a time it mentions reads as then), the question.
 async fn conversation_so_far(cx: &Cx, question: &Question, conversation: Option<Uuid>) -> Result<Vec<Value>> {
-    const LAST: &str = "SELECT role, content, created_at, 'null'::jsonb AS parts FROM mentor_messages
+    const LAST: &str = "SELECT role, content, created_at, NULL::jsonb AS parts FROM mentor_messages
         WHERE conversation_id = $1 ORDER BY created_at DESC LIMIT $2";
     let who = Learner::of(cx);
     let id = conversation.unwrap_or_default();

@@ -42,7 +42,8 @@ record! {
         pub assignment_id: Option<Uuid>,
         kind: String,
         text: String,
-        options: Option<Jsonb<Vec<String>>>,
+        /// Python kept «no options» as JSON's null.
+        options: Option<Jsonb<Option<Vec<String>>>>,
         answer: Option<i16>,
         min_words: Option<i16>,
         max_words: Option<i16>,
@@ -55,7 +56,7 @@ impl From<Row> for QuestionOut {
             id: format!("question:{}", row.id),
             kind: row.kind,
             q: row.text,
-            options: row.options.map(|options| options.0),
+            options: row.options.and_then(|options| options.0),
             answer: row.answer,
             min: row.min_words,
             max: row.max_words,

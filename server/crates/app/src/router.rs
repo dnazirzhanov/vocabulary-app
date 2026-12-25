@@ -41,7 +41,7 @@ pub fn router(app: App) -> Router {
     }
     routes
         .fallback(elsewhere)
-        .method_not_allowed_fallback(elsewhere)
+        .method_not_allowed_fallback(not_that_way)
         .layer(DefaultBodyLimit::max(MOST_BYTES))
         .layer(middleware::from_fn_with_state(app.clone(), http::around))
         .with_state(app)
@@ -52,6 +52,13 @@ async fn elsewhere(State(app): State<App>, request: Request) -> Response {
     match settings.web_dist.as_deref() {
         Some(dist) if !request.uri().path().starts_with("/api/") => files::serve(dist, request).await,
         _ => legacy::pass_on(State(app), request).await.into_response(),
+    }
+}
+
+async fn not_that_way(State(app): State<App>, request: Request) -> Response {
+    match app.settings().legacy_url {
+        Some(_) => elsewhere(State(app), request).await,
+        None => Error::new(405, "method_not_allowed", "Method Not Allowed").into_response(),
     }
 }
 

@@ -466,10 +466,11 @@ class RustServer:
 server = RustServer(BINARY) if BINARY else None
 
 
-def release() -> list[Any]:
+def release(**env_: str) -> list[Any]:
     """What a deploy runs before the new version starts; what it logged."""
     with tempfile.TemporaryDirectory() as folder:
         env = os.environ | {"SPEAKING_AUDIO_DIR": folder, "SPEAKING_STORAGE_MODE": "filesystem"}
+        env |= env_
         done = subprocess.run(  # noqa: S603
             [str(BINARY), "release"], env=env, capture_output=True, text=True, check=False
         )

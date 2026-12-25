@@ -115,7 +115,7 @@ const DECKS: &str = concat!(
 const WORDS: &str = concat!(
     "SELECT ",
     word_columns!(),
-    " FROM words w WHERE EXISTS (SELECT 1 FROM deck_words x JOIN decks d ON d.id = x.deck_id WHERE x.word_id = w.id AND ",
+    " FROM words w WHERE w.id IN (SELECT x.word_id FROM deck_words x JOIN decks d ON d.id = x.deck_id WHERE ",
     studied!(),
     ") ORDER BY w.id"
 );

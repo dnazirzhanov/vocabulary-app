@@ -1,6 +1,7 @@
 //! How many new words today, and when to suggest another pace (ADR 0010, 0028).
 
 use crate::days::{between, plus};
+use crate::rounded;
 use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -116,12 +117,7 @@ pub fn seconds_per_exercise(gaps: &[f64]) -> f64 {
     usable.sort_by(f64::total_cmp);
     let middle = usable.len() / 2;
     let median = if usable.len() % 2 == 1 { usable[middle] } else { (usable[middle - 1] + usable[middle]) / 2.0 };
-    tenths(median)
-}
-
-/// One decimal, halves to even.
-pub fn tenths(value: f64) -> f64 {
-    (value * 10.0).round_ties_even() / 10.0
+    rounded(median, 1)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

@@ -15,11 +15,17 @@ use uuid::Uuid;
 
 /// The decks `$1` may study: the course's levels (when `$2`, the course is theirs), their own in
 /// any state, and those given to their groups. `d` is the deck.
+///
+/// Their ids first, each found by an index, then the decks: said as one condition with OR, it made
+/// the database look through everyone's decks.
 macro_rules! studied {
     () => {
-        "(d.owner_id = $1 OR (d.status = 'published' AND (d.kind <> 'course' OR $2) AND (d.kind = 'course' OR EXISTS (
-            SELECT 1 FROM deck_assignments a JOIN group_members m ON m.group_id = a.group_id
-            WHERE a.deck_id = d.id AND a.removed_at IS NULL AND m.user_id = $1))))"
+        "d.id = ANY(ARRAY(
+            SELECT id FROM decks WHERE owner_id = $1
+            UNION SELECT id FROM decks WHERE $2 AND owner_id IS NULL AND kind = 'course' AND status = 'published'
+            UNION SELECT g.id FROM group_members m JOIN deck_assignments a ON a.group_id = m.group_id
+                JOIN decks g ON g.id = a.deck_id
+                WHERE m.user_id = $1 AND a.removed_at IS NULL AND g.status = 'published' AND g.kind <> 'course'))"
     };
 }
 pub(crate) use studied;

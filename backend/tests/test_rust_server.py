@@ -10,6 +10,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import openai
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
@@ -24,6 +25,7 @@ from app.services.speaking import orchestration as pipeline
 from app.services.speaking.transcription import TranscriptResult
 from app.workers import speaking_worker
 from tests import rust_server
+from tests import test_reading_assignments as reading
 from tests import test_speaking as speaking
 from tests import test_study_sync as device
 from tests import test_sync_api as offline
@@ -203,9 +205,7 @@ def test_an_account_takes_its_recordings_with_it(
     assert [path for path in kept.rglob("*") if path.is_file()] == []
 
 
-def test_a_release_changes_nothing_the_second_time_and_takes_over_from_alembic(
-    db: Session,
-) -> None:
+def test_a_release_changes_nothing_the_second_time(db: Session) -> None:
     words = "SELECT count(*), max(headword) FROM deck_words JOIN words ON id = word_id"
     before = db.execute(text(words)).one()
     db.commit()
@@ -213,19 +213,41 @@ def test_a_release_changes_nothing_the_second_time_and_takes_over_from_alembic(
     assert said["the database is up to date"]["applied"] == 0
     assert db.execute(text(words)).one() == before
 
-    # A database Alembic made is taken as having the first migration, if it has all of Alembic's.
-    db.execute(text("DROP TABLE schema_migrations"))
-    db.execute(text("CREATE TABLE alembic_version (version_num varchar(32))"))
-    db.execute(text("ALTER TABLE alembic_version ENABLE ROW LEVEL SECURITY"))
-    db.execute(text("INSERT INTO alembic_version VALUES ('a_version_of_long_ago')"))
-    db.commit()
-    with pytest.raises(AssertionError, match="alembic upgrade head"):
-        rust_server.release()
-    db.execute(text("UPDATE alembic_version SET version_num = 'a7b9c1d3e568'"))
-    db.commit()
-    assert rust_server.release()[0]["applied"] == 0
-    db.execute(text("DROP TABLE alembic_version"))
-    db.commit()
+
+def test_a_release_takes_over_the_database_alembic_made(db: Session) -> None:
+    """It is taken as having the first migration, if it has all of Alembic's, and gets the rest."""
+    ours = get_engine().url
+    name = f"{ours.database}_taken_over"
+    migrations = sorted((Path(__file__).parents[2] / "server/migrations").glob("*.sql"))
+    with get_engine().connect().execution_options(isolation_level="AUTOCOMMIT") as admin:
+        admin.execute(text(f'DROP DATABASE IF EXISTS "{name}"'))
+        admin.execute(text(f'CREATE DATABASE "{name}"'))
+        url = ours.set(database=name).render_as_string(hide_password=False)
+        try:
+            with psycopg.connect(url.replace("+psycopg", ""), autocommit=True) as made:
+                made.execute(migrations[0].read_text())
+                made.execute("CREATE TABLE alembic_version (version_num varchar(32))")
+                made.execute("INSERT INTO alembic_version VALUES ('a_version_of_long_ago')")
+                with pytest.raises(AssertionError, match="alembic upgrade head"):
+                    rust_server.release(DATABASE_URL=url)
+                made.execute("UPDATE alembic_version SET version_num = 'a7b9c1d3e568'")
+                said = {line["message"]: line for line in rust_server.release(DATABASE_URL=url)}
+            assert said["the database is up to date"]["applied"] == len(migrations) - 1
+        finally:
+            admin.execute(text(f'DROP DATABASE "{name}"'))
+
+
+def test_a_question_without_options_is_open_however_that_was_kept(
+    client: TestClient, db: Session
+) -> None:
+    """Python has kept «no options» as the database's nothing and as JSON's null."""
+    given = reading.give(client, reading.group_of(client)["id"])
+    assert given.status_code == 201, given.text
+    for kept in ("'null'::jsonb", "NULL"):
+        db.execute(text(f"UPDATE reading_questions SET options = {kept}"))  # noqa: S608
+        db.commit()
+        [one] = client.get("/api/reading-assignments", headers=reading.as_("masha")).json()
+        assert {json.dumps(q["options"]) for q in one["questions"]} == {"null"}
 
 
 # How many times each screen's requests wait for the database. The server is 7 ms from it, so this,
@@ -322,6 +344,21 @@ class AsksEverything:
         ]
         delta = {"content": "ok"} if len(self.heard) > 1 else {"tool_calls": calls}
         return [SimpleNamespace(choices=[{"delta": delta}])]
+
+
+def test_a_lessons_answers_cost_a_trip_each_and_little_more(client: TestClient) -> None:
+    start, phone, session = device.DAY0, uuid4(), uuid4()
+    words = device.fetch_pack(client, "ben", phone, start).json()["decks"][0]["word_ids"][:10]
+    ops = [
+        device.answer(phone, session, f"c{n}", word, start + timedelta(seconds=n), rate(), new=True)
+        for n, word in enumerate(words, start=1)
+    ]
+    warm = {"ops": ops[:1], "pulled_at": start.isoformat()}
+    for sent in (warm, warm | {"ops": ops}):
+        answer = client.post("/api/sync/push", json=sent, headers=device.as_("ben", start))
+        assert {one["status"] for one in answer.raise_for_status().json()["results"]} == {"applied"}
+    # Signing in, the lock, what is known already, the lesson so far; the record and the commit.
+    assert int(answer.headers["x-db-trips"]) <= 9 + 6
 
 
 AUTUMN = """\

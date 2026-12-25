@@ -138,7 +138,7 @@ fn new_code() -> String {
 async fn with_new_code(db: &Db, sql: &str, group_id: Uuid, others: &[Param<'_>]) -> Result<()> {
     db.begin();
     for _ in 0..5 {
-        db.savepoint().await?;
+        db.savepoint();
         let code = new_code();
         let params: Vec<Param<'_>> =
             [&group_id as Param<'_>, &code].into_iter().chain(others.iter().copied()).collect();

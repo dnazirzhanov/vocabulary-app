@@ -126,7 +126,7 @@ pub fn feasibility(goal: &Goal<'_>, minutes_a_day: i64, days_a_week: i64, today:
             _ => Status::NotPossible,
         },
         hours_needed: Some(needed_hours),
-        weeks_left: Some((weeks * 10.0).round_ties_even() / 10.0),
+        weeks_left: Some(crate::rounded(weeks, 1)),
         weekly_minutes_needed: Some(needed),
         weekly_minutes: weekly,
         minutes_a_day_needed: Some((needed as u64).div_ceil(days_a_week.max(1) as u64) as i64),
@@ -299,7 +299,7 @@ pub fn study_times(
         }
         // A gentle lean to the usual study hours, so ties go to early evening.
         score -= (start - 18 * 60).abs() as f64 / 1440.0;
-        let score = (score * 1000.0).round_ties_even() / 1000.0;
+        let score = crate::rounded(score, 3);
         options.push(StudyTime { start, score, reasons, kept, tried });
     }
     options.sort_by(|a, b| b.score.total_cmp(&a.score));

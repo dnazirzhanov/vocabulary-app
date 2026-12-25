@@ -11,6 +11,7 @@ use jiff::tz::TimeZone;
 use serde::Serialize;
 use serde_json::Value;
 use slovar_core::days::{local_date, midnight, plus, week_of};
+use slovar_core::rounded;
 use slovar_kit::auth::User;
 use slovar_kit::{At, Db, Result, together};
 use std::collections::BTreeMap;
@@ -127,14 +128,13 @@ async fn week(db: &Db, monday: Date, now: Timestamp) -> Result<Week> {
         mentor_users: users.len(),
         promised_days,
         kept_days,
-        minutes_per_user: (!users.is_empty())
-            .then(|| (minutes as f64 / users.len() as f64 * 10.0).round_ties_even() / 10.0),
+        minutes_per_user: (!users.is_empty()).then(|| rounded(minutes as f64 / users.len() as f64, 1)),
         starts: starts.try_get(0)?,
         starts_finished: starts.try_get(1)?,
         answers: answers.try_get(0)?,
         first_ms_median: whole(1)?,
         total_ms_median: whole(2)?,
-        cache_share: share.map(|share| (share * 1000.0).round_ties_even() / 1000.0),
+        cache_share: share.map(|share| rounded(share, 3)),
         rescues: rest.try_get(0)?,
         facts_saved: rest.try_get(1)?,
         new_users: new.try_get(0)?,

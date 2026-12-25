@@ -90,7 +90,7 @@ async fn push(mut cx: Cx, Body(body): Body<Push>) -> Result<Json<Pushed>> {
 /// Applies the first of `ops`; the others tell what is worth reading ahead.
 async fn apply(cx: &mut Cx, ops: &[Op], desk: &mut Option<Desk>) -> Result<Done> {
     let op = &ops[0];
-    cx.db.savepoint().await?;
+    cx.db.savepoint();
     let before = cx.user.clone();
     let applied = ops::apply(cx, ops, desk).await;
     let code = match applied {
