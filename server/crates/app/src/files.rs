@@ -5,6 +5,7 @@ use axum::body::Body;
 use axum::extract::Request;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use slovar_kit::storage::part;
 use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 use tokio::fs::{self, File};
@@ -95,11 +96,11 @@ async fn send(path: &Path, kept: &'static str, asked: &HeaderMap) -> Option<Resp
     let range = asked.get(header::RANGE).and_then(|range| part(range.to_str().ok()?, about.len()));
     match range {
         None => Some(stream(StatusCode::OK, headers, file, about.len())),
-        Some(Err(())) => {
+        Some(None) => {
             headers.insert(header::CONTENT_RANGE, HeaderValue::from_str(&format!("bytes */{}", about.len())).ok()?);
             Some((StatusCode::RANGE_NOT_SATISFIABLE, headers).into_response())
         }
-        Some(Ok((first, last))) => {
+        Some(Some((first, last))) => {
             file.seek(SeekFrom::Start(first)).await.ok()?;
             let said = format!("bytes {first}-{last}/{}", about.len());
             headers.insert(header::CONTENT_RANGE, HeaderValue::from_str(&said).ok()?);
@@ -123,19 +124,6 @@ fn stream(status: StatusCode, mut headers: HeaderMap, file: File, size: u64) -> 
         Ok::<_, std::io::Error>((read > 0).then_some((chunk, file)))
     });
     (status, headers, Body::from_stream(chunks)).into_response()
-}
-
-/// `bytes=first-last` of a file, both included; `None` for a header to be ignored, `Err` for a
-/// part past its end.
-pub fn part(range: &str, size: u64) -> Option<Result<(u64, u64), ()>> {
-    let (first, last) = range.strip_prefix("bytes=")?.split_once('-')?;
-    let (first, last) = if first.is_empty() {
-        (size.saturating_sub(last.parse::<u64>().ok()?), size.saturating_sub(1))
-    } else {
-        let last = if last.is_empty() { u64::MAX } else { last.parse().ok()? };
-        (first.parse().ok()?, last.min(size.saturating_sub(1)))
-    };
-    Some(if first < size && first <= last { Ok((first, last)) } else { Err(()) })
 }
 
 fn kind(path: &Path) -> &'static str {
@@ -173,15 +161,5 @@ mod tests {
         for path in ["", "../secret", "a/../../secret", "%2e%2e/secret", "/etc/passwd", "%00", "a%2"] {
             assert_eq!(inside(root, path), None, "{path}");
         }
-    }
-
-    #[test]
-    fn a_part_of_a_file() {
-        assert_eq!(part("bytes=0-1", 10), Some(Ok((0, 1))));
-        assert_eq!(part("bytes=4-", 10), Some(Ok((4, 9))));
-        assert_eq!(part("bytes=-3", 10), Some(Ok((7, 9))));
-        assert_eq!(part("bytes=0-99", 10), Some(Ok((0, 9))));
-        assert_eq!(part("bytes=10-", 10), Some(Err(())));
-        assert_eq!(part("lines=1-2", 10), None);
     }
 }

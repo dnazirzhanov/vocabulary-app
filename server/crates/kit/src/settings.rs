@@ -92,6 +92,9 @@ settings! {
     /// Only to delete a login with its account (ADR 0043); never reaches the browser.
     supabase_secret_key: Option<String> = None,
     supabase_url: Option<String> = None,
+    /// Tests put servers of their own here; else they follow from the issuer.
+    jwks_url: Option<String> = None,
+    auth_admin_url: Option<String> = None,
     allowed_origins: String = String::new(),
     web_dist: Option<String> = None,
     /// More at once are refused for the web app to retry (ADR 0044).
@@ -100,12 +103,18 @@ settings! {
     generation_provider: String = "auto".into(),
     deepseek_api_key: Option<String> = None,
     deepseek_model: String = "deepseek-flash".into(),
+    /// Tests put a server of their own here.
+    deepseek_url: String = "https://api.deepseek.com".into(),
     generations_per_day: usize = 20,
     vapid_public_key: Option<String> = None,
     vapid_private_key: Option<String> = None,
     vapid_subject: String = "mailto:reminders@localhost".into(),
+    /// Tests receive notifications here, unsealed.
+    push_url: Option<String> = None,
     /// The secret the scheduler sends to `/api/internal/*`; unset: no such endpoints.
     reminders_token: Option<String> = None,
+    /// Scheduled work stops in time for the scheduler's request; its next run carries on.
+    scheduled_work_seconds: u64 = 50,
     /// Sign-ins (comma-separated, `*` for everyone) who see each section.
     content_editors: String = String::new(),
     reading_testers: String = String::new(),
@@ -121,6 +130,10 @@ settings! {
     mentor_temperature: f64 = 0.7,
     mentor_max_tokens: usize = 512,
     speaking_sessions_per_day: usize = 10,
+    /// Tests put a server of their own here.
+    youtube_url: String = "https://www.youtube.com".into(),
+    /// The program that asks YouTube for captions.
+    yt_dlp: String = "yt-dlp".into(),
     youtube_captions: bool = true,
     youtube_captions_per_hour: usize = 30,
     speaking_max_audio_bytes: usize = 10 * 1024 * 1024,
@@ -132,6 +145,8 @@ settings! {
     azure_speech_key: Option<String> = None,
     /// An EU region (GDPR).
     azure_speech_region: String = "westeurope".into(),
+    /// Tests put a server of their own here; else it follows from the region.
+    azure_tts_url: Option<String> = None,
     pronunciations_per_day: usize = 500,
     speaking_worker_id: String = "default".into(),
     language_tool_url: Option<String> = None,
@@ -189,6 +204,21 @@ impl Settings {
 
     pub fn production(&self) -> bool {
         self.environment == Environment::Production
+    }
+
+    pub fn jwks_url(&self) -> String {
+        let issuer = self.auth_issuer.as_deref().unwrap_or_default();
+        self.jwks_url.clone().unwrap_or_else(|| format!("{issuer}/.well-known/jwks.json"))
+    }
+
+    pub fn auth_admin_url(&self) -> String {
+        self.auth_admin_url.clone().or_else(|| self.auth_issuer.clone()).unwrap_or_default()
+    }
+
+    pub fn azure_tts_url(&self) -> String {
+        let region = &self.azure_speech_region;
+        let usual = || format!("https://{region}.tts.speech.microsoft.com/cognitiveservices/v1");
+        self.azure_tts_url.clone().unwrap_or_else(usual)
     }
 
     /// The Supabase project's address: given, or the issuer's own.

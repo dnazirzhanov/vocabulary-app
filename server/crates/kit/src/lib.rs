@@ -12,6 +12,7 @@ pub mod limits;
 pub mod log;
 pub mod settings;
 pub mod state;
+pub mod storage;
 pub mod wire;
 
 pub use cx::Cx;

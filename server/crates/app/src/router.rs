@@ -1,7 +1,7 @@
 //! Every route: one line a feature. What no feature answers goes to the Python app while it is
 //! still there (docs/rust/cutover.md), then to the web app's files.
 
-use crate::{card_reports, files, me, promise, reports, study, testing};
+use crate::{files, testing};
 use axum::extract::{DefaultBodyLimit, Request, State};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -17,11 +17,23 @@ pub fn router(app: App) -> Router {
     let mut routes = Router::new()
         .route("/api/health/live", get(live))
         .route("/api/health/ready", get(ready))
-        .merge(card_reports::routes())
-        .merge(me::routes())
-        .merge(promise::routes())
-        .merge(reports::routes())
-        .merge(study::routes());
+        .merge(crate::account::routes())
+        .merge(crate::card_reports::routes())
+        .merge(crate::decks::routes())
+        .merge(crate::groups::routes())
+        .merge(crate::internal::routes())
+        .merge(crate::me::routes())
+        .merge(crate::promise::routes())
+        .merge(crate::push::routes())
+        .merge(crate::reading::routes())
+        .merge(crate::reports::routes())
+        .merge(crate::schedule::routes())
+        .merge(crate::shadowing::routes())
+        .merge(crate::study::routes())
+        .merge(crate::sync::routes())
+        .merge(crate::tasks::routes())
+        .merge(crate::voice::routes())
+        .merge(crate::writing::routes());
     if app.settings().environment == Environment::Test {
         routes = routes.merge(testing::routes(&app));
     }

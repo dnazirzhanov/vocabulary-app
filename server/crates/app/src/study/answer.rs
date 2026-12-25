@@ -46,7 +46,7 @@ pub struct Spelling {
     pub heard: bool,
 }
 
-/// The word an answer is about, and where the learner stands on it.
+/// The word an answer is about, and where the learner stands on it; an answer moves it on.
 pub struct Known {
     pub word: Word,
     pub card: Option<Card>,
@@ -107,13 +107,14 @@ pub async fn rate(
     user: &User,
     lesson: Lesson<'_>,
     index: usize,
-    known: &Known,
+    known: &mut Known,
     rating: i16,
     repeat: bool,
     comes_back: bool,
     now: Timestamp,
 ) -> Result<Rated> {
-    let before = known.card.as_ref();
+    let before = known.card;
+    let before = before.as_ref();
     let step = lesson.plan[index].clone();
     // One given offline earlier than an answer already here is scheduled from that answer's time;
     // it still counts for the moment it was given.
@@ -167,6 +168,10 @@ pub async fn rate(
         ],
     )
     .await?;
+    known.recalled |= recalled.is_some();
+    if !lesson.practice {
+        known.card = Some(after);
+    }
     Ok(Rated { due_at: after.due_at, again, card: after })
 }
 
@@ -201,7 +206,7 @@ pub async fn spell(
     user: &User,
     lesson: Lesson<'_>,
     index: usize,
-    known: &Known,
+    known: &mut Known,
     response: &Spelling,
     now: Timestamp,
 ) -> Result<bool> {
@@ -234,6 +239,9 @@ pub async fn spell(
         ],
     )
     .await?;
+    if on_ladder {
+        known.spelled = Some(after);
+    }
     Ok(correct)
 }
 

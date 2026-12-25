@@ -68,6 +68,7 @@ testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-q"
 log_level = "WARNING"
+markers = ["rust_server: asked only of the Rust server (RUST_SERVER is set)"]
 
 [dependency-groups]
 dev = [

@@ -97,7 +97,24 @@ record! {
 }
 
 record! {
-    struct Pace { deck_id: String, daily_new: Option<i16>, extra_day: Option<Date>, extra_words: Option<i16> }
+    /// What the learner set for one deck.
+    pub struct Pace {
+        deck_id: String,
+        pub daily_new: Option<i16>,
+        pub extra_day: Option<Date>,
+        pub extra_words: Option<i16>,
+    }
+}
+
+/// Decks given to my groups, oldest given first.
+pub async fn given(db: &Db, settings: &Settings, user: &User) -> Result<Vec<Given>> {
+    db.all(GIVEN, &[&user.id, &course_open(settings, user)]).await
+}
+
+pub async fn paces(db: &Db, user: &User) -> Result<HashMap<String, Pace>> {
+    const SQL: &str = "SELECT deck_id, daily_new, extra_day, extra_words FROM deck_paces WHERE user_id = $1";
+    let paces = db.all::<Pace>(SQL, &[&user.id]).await?;
+    Ok(paces.into_iter().map(|pace| (pace.deck_id.clone(), pace)).collect())
 }
 
 pub struct Shelf {
@@ -123,18 +140,15 @@ impl Shelf {
         let (now, start, end) = (At(now), At(start), At(end));
         let (decks, given, paces, introduced, due) = together!(
             db.all::<Row>(DECKS, &[&user.id, &open, &now]),
-            db.all::<Given>(GIVEN, &[&user.id, &open]),
-            db.all::<Pace>(
-                "SELECT deck_id, daily_new, extra_day, extra_words FROM deck_paces WHERE user_id = $1",
-                &[&user.id]
-            ),
+            given(db, settings, user),
+            paces(db, user),
             db.rows(INTRODUCED, &[&user.id, &start, &end]),
             due_count(db, user, now),
         )?;
         Ok(Self {
             decks,
             given,
-            paces: paces.into_iter().map(|pace| (pace.deck_id.clone(), pace)).collect(),
+            paces,
             introduced: introduced.iter().map(|row| Ok((row.try_get(0)?, row.try_get(1)?))).collect::<Result<_>>()?,
             due,
             course_target: pace::target_of(user),

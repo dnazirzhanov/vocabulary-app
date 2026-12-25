@@ -91,15 +91,20 @@ struct Preview {
 }
 
 #[derive(Serialize)]
-struct Prompt {
-    translation: String,
-    pos: String,
+pub struct Prompt {
+    pub translation: String,
+    pub pos: String,
 }
 
+/// A phrase's fixed gap: the slots before it, and the character.
 #[derive(Serialize)]
-struct Separator {
+pub struct Separator {
     after: usize,
     char: char,
+}
+
+pub fn separators(headword: &str) -> Vec<Separator> {
+    letters::separators(headword).into_iter().map(|(after, char)| Separator { after, char }).collect()
 }
 
 #[derive(Serialize)]
@@ -158,12 +163,11 @@ struct SessionOut {
 fn exercise(cx: &Cx, step: &Step, word: &Word, card: Option<&Card>) -> Exercise {
     if step.is_spelling() {
         let spelled = letters::letters(&word.headword);
-        let gaps = letters::separators(&word.headword).into_iter();
         return Exercise::Spelling {
             id: step.id.clone(),
             prompt: Prompt { translation: word.translation.clone(), pos: word.pos.clone() },
             slots: spelled.len(),
-            separators: gaps.map(|(after, char)| Separator { after, char }).collect(),
+            separators: separators(&word.headword),
             tiles: step.tiles.clone().unwrap_or_default(),
             hint: step.hint.and_then(|position| hinted(&spelled, position)),
             pronunciation: Pronunciation { key: word.id.clone(), text: word.headword.clone() },
@@ -545,7 +549,7 @@ async fn answer(cx: Cx, Path(id): Path<Uuid>, Body(body): Body<AttemptIn>) -> Re
     let (session, known, attempts) = together!(owned(&cx, id), known(&cx, id, &body.exercise_id), attempts(&cx, id))?;
     let mut plan = session.plan.0;
     let index = plan.iter().position(|step| step.id == *body.exercise_id).ok_or_else(exercise_not_found)?;
-    let known = known.ok_or_else(exercise_not_found)?;
+    let mut known = known.ok_or_else(exercise_not_found)?;
     if let Some(answered) = attempts.get(&*body.exercise_id) {
         // A retry, a double tap, a second device: the first answer stands.
         return Ok(Json(Outcome::of(answered, &known.word.headword)));
@@ -563,7 +567,7 @@ async fn answer(cx: Cx, Path(id): Path<Uuid>, Body(body): Body<AttemptIn>) -> Re
     let lesson = Lesson { id, practice: session.kind == "hard", plan: &mut plan, plan_changed: false };
     let done = match &body.response {
         Response::Spelling(spelling) => {
-            let correct = answer::spell(&cx.db, &cx.user, lesson, index, &known, spelling, cx.now).await;
+            let correct = answer::spell(&cx.db, &cx.user, lesson, index, &mut known, spelling, cx.now).await;
             correct.map(|correct| Outcome {
                 exercise_id: step.id,
                 rating: None,
@@ -576,7 +580,7 @@ async fn answer(cx: Cx, Path(id): Path<Uuid>, Body(body): Body<AttemptIn>) -> Re
         Response::Rating(rating) => {
             let rating = rating.rating.0 as i16;
             let repeat = attempts.values().any(|a| a.word_id == step.word_id && a.exercise_type == "card");
-            let rated = answer::rate(&cx.db, &cx.user, lesson, index, &known, rating, repeat, true, cx.now).await;
+            let rated = answer::rate(&cx.db, &cx.user, lesson, index, &mut known, rating, repeat, true, cx.now).await;
             rated.map(|rated| {
                 let again = |index: usize| Inserted {
                     index,

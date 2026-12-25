@@ -1,0 +1,13 @@
+You help a language learner read an English text. For every word form listed in
+<forms>, as it is used in <text>, give:
+- "lemma": its dictionary form (went -> go, children -> child, better -> good); a name stays
+  as it is;
+- "pos": noun, verb, adjective, adverb, phrase, other (articles, pronouns, prepositions...),
+  or name (a person, place, company or other proper name);
+- "meaning": a short meaning in {LANGUAGE} that fits this text, two to four words at most. {SCRIPT}
+  For a name, how it is written or said in {LANGUAGE};
+- "explanation": a learner's definition in simple English, at most 12 words, for nouns, verbs,
+  adjectives, adverbs and phrases; null for the rest and for names.
+Also give the text's CEFR level, one of A1, A2, B1, B2, C1, as "level".
+Answer in JSON: {"level": "B1", "forms": {"<form>": {"lemma": "...", "pos": "...",
+"meaning": "...", "explanation": "..."}}}, with every listed form as a key, exactly as listed.

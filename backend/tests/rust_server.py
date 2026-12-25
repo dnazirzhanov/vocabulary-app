@@ -12,33 +12,58 @@ A test that replaces something inside the Python process proves nothing about Ru
 """
 
 import atexit
+import html
 import json
 import os
 import re
 import subprocess
+import tempfile
 import threading
 import time
 from collections import Counter
 from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+from urllib.parse import parse_qsl
 
 import httpx2
+import jwt
+import pytest
 import uvicorn
 from fastapi import FastAPI
+from fastapi.concurrency import run_in_threadpool
+from pydantic import SecretStr
 
+from app.api.decks import get_provider
+from app.api.push import get_sender
 from app.core import ratelimit
 from app.core.config import Settings, get_settings
+from app.core.errors import ApiError
+from app.services import cleanup, reminders, words
+from app.services.generation import _LANGUAGES
+from app.services.shadowing import captions, youtube
+from app.services.speech import tts
+from app.services.writing import evaluator
 
 BINARY = os.environ.get("RUST_SERVER")
+_EVALUATOR = evaluator._ask
+_VOICE = tts.synthesize
 # Its own process's business, or the same by construction.
-_NOT_SENT = {"environment", "database_url", "web_dist"}
+_NOT_SENT = {"environment", "database_url"}
+_TOKEN = "the harness asks"  # noqa: S105 - a test's stand-in secret
 _IDS = re.compile(r"/([0-9a-f-]{36}|[a-z]+-[0-9a-f]{12}|a1-a2|b1-b2|c1)(?=/|$)")
 
 
 class _Current:
-    """The Python app of the test under way, for what is passed on."""
+    """The Python app of the test under way, for what is passed on, and the services outside that
+    Rust asks for: each answered by whatever the test put in its place."""
 
     app: FastAPI | None = None
+    sender: Any = None
+    found: captions.Captions
+    here = ""
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         if scope["type"] == "lifespan":
@@ -47,17 +72,159 @@ class _Current:
             await receive()
             await send({"type": "lifespan.shutdown.complete"})
             return
+        services = {
+            "deepseek": self._deepseek,
+            "jwks": self._jwks,
+            "supabase": self._supabase,
+            "push": self._push,
+            "voice": self._voice,
+            "oembed": self._oembed,
+            "yt-dlp": self._yt_dlp,
+            "captions": self._captions,
+        }
+        if service := services.get(scope["path"].split("/")[1]):
+            status, answer = await run_in_threadpool(service, scope, await _read(receive))
+            headers = [(b"content-type", b"application/json")]
+            await send({"type": "http.response.start", "status": status, "headers": headers})
+            sent = answer if isinstance(answer, bytes) else json.dumps(answer).encode()
+            await send({"type": "http.response.body", "body": sent})
+            return
         assert self.app is not None
         await self.app(scope, receive, send)
+
+    def _deepseek(self, _: Any, body: bytes) -> tuple[int, Any]:
+        """The model's service: what the test put in its place, asked through the real prompt."""
+        messages = json.loads(body)["messages"]
+        system, prompt = (message["content"] for message in messages[:2])
+        try:
+            if "IELTS Writing examiner" in system:
+                content = evaluator._ask(system, prompt, get_settings())
+            else:
+                content = _drafted(self.provider(), messages)
+        except ApiError as error:
+            return 418, {"error": error.code}  # not 5xx: that would be asked again
+        return 200, {"choices": [{"finish_reason": "stop", "message": {"content": content}}]}
+
+    def _jwks(self, _: Any, __: bytes) -> tuple[int, Any]:
+        return 200, jwt.PyJWKClient("https://unused.example").fetch_data()
+
+    def _supabase(self, scope: Any, _: bytes) -> tuple[int, Any]:
+        """Supabase's Admin API, as the test replaced the call to it."""
+        assert self.app is not None
+        url = self.app.state.settings.auth_issuer + scope["path"].removeprefix("/supabase")
+        headers = {name.decode(): value.decode() for name, value in scope["headers"]}
+        try:
+            return httpx2.delete(url, headers=headers, timeout=5.0).status_code, {}
+        except httpx2.HTTPError:
+            return 599, {}
+
+    def _push(self, _: Any, body: bytes) -> tuple[int, Any]:
+        """The browsers' push services."""
+        sent = json.loads(body)
+        delivered = self.sender.send(SimpleNamespace(endpoint=sent["endpoint"]), sent["payload"])
+        return (201 if delivered else 410), {}
+
+    def _voice(self, _: Any, body: bytes) -> tuple[int, Any]:
+        """Azure's text-to-speech."""
+        text = html.unescape(re.sub(r"<[^>]+>", "", body.decode()))
+        try:
+            return 200, tts.synthesize(text, get_settings())
+        except ApiError:
+            return 500, {}
+
+    def _oembed(self, scope: Any, _: bytes) -> tuple[int, Any]:
+        """YouTube's word on whether its player may show a video."""
+        asked = dict(parse_qsl(scope["query_string"].decode()))
+        try:
+            answer = httpx2.get(youtube.OEMBED, params=asked, timeout=5)
+        except httpx2.HTTPError:
+            return 503, {}
+        return answer.status_code, answer.json() if answer.status_code == 200 else {}
+
+    def _yt_dlp(self, scope: Any, _: bytes) -> tuple[int, Any]:
+        """What the yt-dlp program says of a video (see `_program`)."""
+        try:
+            found = captions.download(scope["query_string"].decode().rsplit("v=", 1)[1])
+        except Exception:
+            return 500, {}
+        if found is None:
+            return 200, {}
+        self.found = captions.Captions(*found)
+
+        def track(which: str) -> list[dict[str, str]]:
+            return [{"ext": "json3", "url": f"{self.here}/captions/{which}"}]
+
+        if self.found.kind == "auto":
+            return 200, {"automatic_captions": {"en-orig": track("cues")}}
+        words = {"en-orig": track("words")} if self.found.words else {}
+        return 200, {"subtitles": {"en": track("cues")}, "automatic_captions": words}
+
+    def _captions(self, scope: Any, _: bytes) -> tuple[int, Any]:
+        cues = getattr(self.found, scope["path"].rsplit("/", 1)[1])
+        events = [
+            {
+                "tStartMs": cue["start_ms"],
+                "dDurationMs": cue["end_ms"] - cue["start_ms"],
+                "segs": [{"utf8": cue["text"]}],
+            }
+            for cue in cues
+        ]
+        return 200, {"events": events}
+
+    @property
+    def provider(self) -> Any:
+        return self.app.dependency_overrides.get(get_provider) if self.app else None
+
+
+async def _read(receive: Any) -> bytes:
+    body, more = b"", True
+    while more:
+        message = await receive()
+        body, more = body + message["body"], message.get("more_body", False)
+    return body
+
+
+def _part(prompt: str, name: str) -> str:
+    return prompt.split(f"<{name}>\n", 1)[1].rsplit(f"\n</{name}>", 1)[0]
+
+
+def _drafted(provider: Any, messages: list[dict[str, str]]) -> str:
+    """What the test's provider says to a prompt: read as the model reads it."""
+    system, prompt = (message["content"] for message in messages)
+    scripts = {code: script for code, (_, script, _) in _LANGUAGES.items()}
+    language = next(code for code, script in scripts.items() if script in system)
+
+    def listed(name: str) -> list[str]:
+        return [line.removeprefix("- ") for line in _part(prompt, name).split("\n")]
+
+    if "<forms>" in prompt:
+        questions = 5 if '"questions"' in system else 0
+        text = _part(prompt, "text")
+        found = provider.gloss(text, listed("forms"), language, questions)
+        return str(found.model_dump_json())
+    level = prompt.split("level: ", 1)[1][:2]
+    if "<words>" in prompt:
+        cards = provider.fill(listed("words"), level, language)
+    else:
+        count = int(re.findall(r"Choose (?:up to )?(\d+)", prompt)[0])
+        known = prompt.split("Already in the deck: ", 1)[1].split(".\n", 1)[0]
+        avoid = [] if known == "nothing yet" else known.split(", ")
+        ask, kind = (
+            (provider.topic, "topic") if "<topic>" in prompt else (provider.draft, "material")
+        )
+        cards = ask(_part(prompt, kind), count, level, avoid, language)
+    return json.dumps({"cards": [card.model_dump() for card in cards]})
 
 
 def _values(settings: Settings) -> dict[str, str]:
     def text(value: object) -> str:
+        if isinstance(value, SecretStr):
+            return value.get_secret_value()
         return (
             "" if value is None else str(value).lower() if isinstance(value, bool) else str(value)
         )
 
-    return {k: text(v) for k, v in settings.model_dump().items() if k not in _NOT_SENT}
+    return {k: text(v) for k, v in settings if k not in _NOT_SENT}
 
 
 class RustServer:
@@ -65,8 +232,11 @@ class RustServer:
         self.current = _Current()
         self.served: Counter[tuple[str, str]] = Counter()
         env = {k: v for k, v in os.environ.items() if k not in {"PORT", "LEGACY_URL"}}
+        self.here = self.current.here = self._python()
+        env |= {"YOUTUBE_URL": self.here, "YT_DLP": self._program()}
+        env["AZURE_TTS_URL"] = f"{self.here}/voice"
         if not os.environ.get("RUST_ONLY"):
-            env["LEGACY_URL"] = self._python()
+            env["LEGACY_URL"] = self.here
         self.first = _values(get_settings())
         self.process = subprocess.Popen(  # noqa: S603
             [binary], env=env | {"PORT": "0"}, stdout=subprocess.PIPE, text=True
@@ -88,6 +258,14 @@ class RustServer:
             time.sleep(0.01)
         return f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}"
 
+    def _program(self) -> str:
+        """A yt-dlp that asks here instead of YouTube."""
+        program = Path(tempfile.mkdtemp(prefix="yt-dlp-")) / "yt-dlp"
+        ask = f'for last; do :; done\nexec curl -sf "{self.here}/yt-dlp?$last"\n'
+        program.write_text(f"#!/bin/sh\n{ask}")
+        program.chmod(0o755)
+        return str(program)
+
     def _read_log(self) -> None:
         assert self.process.stdout is not None
         for line in self.process.stdout:
@@ -100,12 +278,36 @@ class RustServer:
         """The settings the test has now, there too."""
         now = _values(settings)
         changed = {key: value for key, value in now.items() if value != self.first[key]}
+        if self.current.provider is not None:
+            # A test's own drafting provider: reached as the model's service is.
+            changed["generation_provider"] = "deepseek"
+        if self.current.provider is not None or evaluator._ask is not _EVALUATOR:
+            changed["deepseek_api_key"] = "test"
+            changed["deepseek_url"] = f"{self.here}/deepseek"
+        if tts.synthesize is not _VOICE:
+            changed["azure_speech_key"] = "test"
+        if settings.auth_mode == "jwt":
+            changed["jwks_url"] = f"{self.here}/jwks"
+            changed["auth_admin_url"] = f"{self.here}/supabase"
+        if sender := self.current.app and self.current.app.dependency_overrides.get(get_sender):
+            self.current.sender = sender()
+            changed["push_url"] = f"{self.here}/push"
         if changed != self.sent:
             self.http.post("/api/test/settings", json=changed).raise_for_status()
             self.sent = changed
 
     def reset(self) -> None:
         self.http.post("/api/test/reset").raise_for_status()
+
+    def ask(self, path: str, now: datetime, **settings: str) -> Any:
+        """The scheduler's own request, for tests that call the service behind it."""
+        changed = self.sent | {"reminders_token": _TOKEN} | settings
+        self.http.post("/api/test/settings", json=changed).raise_for_status()
+        headers = {"X-Reminders-Token": _TOKEN, "X-Dev-Now": now.isoformat()}
+        try:
+            return self.http.post(path, headers=headers).raise_for_status().json()
+        finally:
+            self.http.post("/api/test/settings", json=self.sent).raise_for_status()
 
     def saw(self, response: httpx2.Response) -> None:
         by = response.headers.get("x-served-by", "?")
@@ -160,9 +362,47 @@ def install() -> None:
         reset()
         running.reset()
 
+    def clean_up(_: Any, now: datetime) -> cleanup.Cleaned:
+        return cleanup.Cleaned(**running.ask("/api/internal/cleanup", now))
+
+    def send_reminders(_: Any, now: datetime, sender: Any, max_seconds: float = 50) -> Any:
+        running.current.sender = sender
+        settings = {
+            "push_url": f"{running.here}/push",
+            "scheduled_work_seconds": str(max(0, int(max_seconds))),
+        }
+        return reminders.Sent(**running.ask("/api/internal/reminders", now, **settings))
+
+    forget = words.forget_glossary
+
+    def forget_both() -> None:
+        forget()
+        running.reset()
+
+    cleanup.clean_up = clean_up  # type: ignore[assignment]
+    reminders.send_reminders = send_reminders  # type: ignore[assignment]
+    words.forget_glossary = forget_both
     app.main.create_app = create_app
     ratelimit.reset_limits = reset_both
     fastapi.testclient.TestClient = client_for(running)  # type: ignore[assignment, misc]
+
+
+def exempt() -> dict[str, str]:
+    """Tests about the inside of the Python app, and where each is proven for Rust instead."""
+    lines = (Path(__file__).parent / "rust_exempt.txt").read_text().splitlines()
+    named = (line.split("  ", 1) for line in lines if line and not line.startswith("#"))
+    return {test: where.strip() for test, where in named}
+
+
+def choose(items: list[pytest.Item]) -> None:
+    known = exempt() if server else {}
+    for item in items:
+        name = item.nodeid.removeprefix("tests/").split("[")[0]
+        only_rust = item.get_closest_marker("rust_server") is not None
+        if only_rust and server is None:
+            item.add_marker(pytest.mark.skip(reason="asks the Rust server (RUST_SERVER)"))
+        elif where := known.get(name) or known.get(name.split("::")[0]):
+            item.add_marker(pytest.mark.skip(reason=f"for Rust: {where}"))
 
 
 def summary() -> list[str]:

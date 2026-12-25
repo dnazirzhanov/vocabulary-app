@@ -3,14 +3,33 @@
 //! `slovar` serves the API and the web app; `slovar worker` does the slow work (speaking);
 //! `slovar all` does both in one process, on one small machine.
 
+// Until the coach and Speaking are here too: some of what they need already is.
+#![allow(dead_code)]
+
+mod account;
+mod ai;
+mod bank;
 mod card_reports;
+mod cleanup;
+mod decks;
 mod files;
+mod groups;
+mod internal;
+mod locale;
 mod me;
 mod promise;
+mod push;
+mod reading;
 mod reports;
 mod router;
+mod schedule;
+mod shadowing;
 mod study;
+mod sync;
+mod tasks;
 mod testing;
+mod voice;
+mod writing;
 
 use slovar_kit::{App, Settings, log};
 use std::path::Path;

@@ -107,6 +107,17 @@ pub enum CardLanguage {
 }
 
 impl CardLanguage {
+    /// By its code; Russian for one never chosen.
+    pub fn of(code: Option<&str>) -> Self {
+        match code {
+            Some("uz") => Self::Uz,
+            Some("kk") => Self::Kk,
+            Some("ky") => Self::Ky,
+            Some("tg") => Self::Tg,
+            _ => Self::Ru,
+        }
+    }
+
     pub fn code(self) -> &'static str {
         match self {
             Self::Ru => "ru",

@@ -50,7 +50,7 @@ pub struct Usage {
 
 /// One connection, for one request. Functions take `&Db`; several queries may be under way.
 pub struct Db {
-    /// Always there until dropped.
+    /// Always there until dropped, but for [`Db::let_go`].
     conn: Option<Object>,
     usage: Arc<Usage>,
     /// BEGIN is asked for and goes with the next query, so it costs no trip of its own.
@@ -77,8 +77,18 @@ impl Db {
     }
 
     fn conn(&self) -> &Object {
-        // Only `drop` takes it.
-        self.conn.as_ref().unwrap_or_else(|| unreachable!("the connection is kept until drop"))
+        self.conn.as_ref().unwrap_or_else(|| unreachable!("asked while let go (Cx::outside)"))
+    }
+
+    /// Gives the connection back while the request waits for something slow; nothing may be open.
+    pub fn let_go(&mut self) {
+        debug_assert!(!self.in_transaction.load(Relaxed));
+        self.conn = None;
+    }
+
+    pub async fn take_again(&mut self, pool: &Pool) -> Result<()> {
+        self.conn = Some(pool.get().await?);
+        Ok(())
     }
 
     pub async fn rows(&self, sql: &str, params: &[Param<'_>]) -> Result<Vec<Row>> {

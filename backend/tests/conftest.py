@@ -60,6 +60,10 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO anon, authen
 """
 
 
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    rust_server.choose(items)
+
+
 def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
     for line in rust_server.summary():
         terminalreporter.write_line(line)

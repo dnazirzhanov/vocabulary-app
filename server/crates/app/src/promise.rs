@@ -120,7 +120,6 @@ async fn show(cx: &Cx) -> Result<Json<PromiseOut>> {
 pub enum Time {
     /// The one already promised carries on.
     Keep,
-    #[expect(dead_code, reason = "«Планы» promises a time, not here yet")]
     Set(Option<(i16, i16)>),
 }
 

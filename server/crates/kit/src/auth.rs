@@ -7,7 +7,7 @@ use crate::state::App;
 use axum::http::HeaderMap;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use jsonwebtoken::jwk::JwkSet;
+use jsonwebtoken::jwk::{AlgorithmParameters, EllipticCurve, JwkSet};
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header};
 use serde::Deserialize;
 use serde_json::Value;
@@ -91,7 +91,7 @@ struct Kept {
 }
 
 impl Keys {
-    async fn find(&self, app: &App, issuer: &str, id: &str) -> Result<(Algorithm, DecodingKey)> {
+    async fn find(&self, app: &App, settings: &Settings, id: &str) -> Result<(Algorithm, DecodingKey)> {
         if let Some(kept) = self.0.read().await.as_ref() {
             let age = kept.at.elapsed();
             match kept.keys.get(id) {
@@ -103,17 +103,16 @@ impl Keys {
         let mut kept = self.0.write().await;
         // Someone else may have asked while this one waited.
         if kept.as_ref().is_none_or(|kept| kept.at.elapsed() >= KEYS_ASKED_EVERY) {
-            let url = format!("{issuer}/.well-known/jwks.json");
-            let answer = app.web.get(url).timeout(Duration::from_secs(5)).send().await;
+            let answer = app.web.get(settings.jwks_url()).timeout(Duration::from_secs(5)).send().await;
             let set: JwkSet = match answer.and_then(reqwest::Response::error_for_status) {
                 Ok(answer) => answer.json().await.map_err(|_| sign_in_again())?,
                 Err(_) => return Err(sign_in_again()),
             };
             let usable = set.keys.iter().filter_map(|jwk| {
                 // Public-key algorithms only: a shared-secret token is refused.
-                let algorithm = match jwk.common.key_algorithm?.to_string().as_str() {
-                    "ES256" => Algorithm::ES256,
-                    "RS256" => Algorithm::RS256,
+                let algorithm = match &jwk.algorithm {
+                    AlgorithmParameters::EllipticCurve(key) if key.curve == EllipticCurve::P256 => Algorithm::ES256,
+                    AlgorithmParameters::RSA(_) => Algorithm::RS256,
                     _ => return None,
                 };
                 Some((jwk.common.key_id.clone()?, (algorithm, DecodingKey::from_jwk(jwk).ok()?)))
@@ -149,7 +148,7 @@ async fn subject(app: &App, settings: &Settings, headers: &HeaderMap) -> Result<
     };
     let issuer = settings.auth_issuer.as_deref().unwrap_or_default();
     let id = decode_header(token).ok().and_then(|header| header.kid).ok_or_else(sign_in_again)?;
-    let (algorithm, key) = app.keys.find(app, issuer, &id).await?;
+    let (algorithm, key) = app.keys.find(app, settings, &id).await?;
     let mut rules = Validation::new(algorithm);
     rules.leeway = 0;
     rules.set_audience(&[&settings.auth_audience]);

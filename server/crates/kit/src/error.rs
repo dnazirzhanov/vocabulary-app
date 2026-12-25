@@ -89,7 +89,14 @@ macro_rules! surprises {
         }
     )*};
 }
-surprises!(tokio_postgres::Error, serde_json::Error, reqwest::Error, std::io::Error, tokio::task::JoinError);
+surprises!(
+    tokio_postgres::Error,
+    serde_json::Error,
+    reqwest::Error,
+    std::io::Error,
+    tokio::task::JoinError,
+    axum::http::header::InvalidHeaderValue
+);
 
 impl From<deadpool_postgres::PoolError> for Error {
     fn from(error: deadpool_postgres::PoolError) -> Self {

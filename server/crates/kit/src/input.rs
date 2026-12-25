@@ -77,6 +77,11 @@ impl<const MIN: usize, const MAX: usize> Text<MIN, MAX> {
     pub fn into_inner(self) -> String {
         self.0
     }
+
+    /// Text of our own, made to fit.
+    pub fn cut(text: &str) -> Self {
+        Self(text.trim().chars().take(MAX).collect())
+    }
 }
 
 impl<const MIN: usize, const MAX: usize> Default for Text<MIN, MAX> {

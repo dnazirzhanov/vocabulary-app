@@ -35,6 +35,15 @@ impl Cx {
         days::local_date(self.now, &self.zone)
     }
 
+    /// Waits for another service without keeping a database connection meanwhile: a few slow
+    /// answers from a model would otherwise stop everyone's lessons.
+    pub async fn outside<T>(&mut self, work: impl Future<Output = Result<T>>) -> Result<T> {
+        self.db.let_go();
+        let result = work.await;
+        self.db.take_again(&self.app.pool).await?;
+        result
+    }
+
     pub fn count(&self, limit: &Limit, most: usize) -> Result<()> {
         self.app.limits.count(limit, self.user.id, most)
     }

@@ -4,7 +4,7 @@ use crate::auth::Keys;
 use crate::db::{self, Db, Usage};
 use crate::error::Result;
 use crate::limits::Limits;
-use crate::settings::Settings;
+use crate::settings::{Environment, Settings};
 use deadpool_postgres::Pool;
 use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, PoisonError, RwLock};
@@ -55,6 +55,14 @@ impl App {
     /// For tests: the settings from now on.
     pub fn change_settings(&self, settings: Settings) {
         *self.settings.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(settings);
+    }
+
+    /// Work that goes on after the answer. Tests wait for it, as they look at once.
+    pub async fn later(&self, work: impl Future<Output = ()> + Send + 'static) {
+        let work = tokio::spawn(work);
+        if self.settings().environment == Environment::Test && work.await.is_err() {
+            crate::log::error("work after an answer failed", &[]);
+        }
     }
 
     /// A connection outside a request: the worker, the nightly work.

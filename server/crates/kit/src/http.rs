@@ -47,7 +47,7 @@ pub async fn around(State(app): State<App>, mut request: Request, next: Next) ->
     let usage = Arc::new(Usage::default());
     request.extensions_mut().insert(usage.clone());
 
-    let counted = path.starts_with("/api/") && !path.starts_with("/api/health");
+    let counted = path.starts_with("/api/") && !path.starts_with("/api/health") && !path.starts_with("/api/test/");
     let allowed = origin.filter(|origin| listed(&settings.allowed_origins, origin));
     let preflight = method == Method::OPTIONS && request.headers().contains_key("access-control-request-method");
     let mut response = if preflight {
