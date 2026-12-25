@@ -12,6 +12,7 @@ A test that replaces something inside the Python process proves nothing about Ru
 """
 
 import atexit
+import base64
 import html
 import json
 import os
@@ -44,14 +45,36 @@ from app.core.errors import ApiError
 from app.services import cleanup, reminders, words
 from app.services.generation import _LANGUAGES
 from app.services.shadowing import captions, youtube
+from app.services.speaking import orchestration
+from app.services.speaking.pronunciation import PronunciationError
+from app.services.speaking.transcription import TranscriptionError
 from app.services.speech import tts
 from app.services.writing import evaluator
+from app.workers import speaking_worker
 
 BINARY = os.environ.get("RUST_SERVER")
 _EVALUATOR = evaluator._ask
 _VOICE = tts.synthesize
+_PIPELINE = {
+    name: getattr(orchestration, name)
+    for name in (
+        "transcribe",
+        "assess_read_aloud",
+        "assess_free_speech",
+        "check_grammar_llm",
+        "assess_coherence",
+        "find_vocabulary_evidence",
+        "generate_feedback",
+    )
+}
 # Its own process's business, or the same by construction.
-_NOT_SENT = {"environment", "database_url"}
+_NOT_SENT = {
+    "environment",
+    "database_url",
+    # Gone: nothing used them (docs/rust/architecture.md).
+    "language_tool_url",
+    "speaking_worker_id",
+}
 _TOKEN = "the harness asks"  # noqa: S105 - a test's stand-in secret
 _IDS = re.compile(r"/([0-9a-f-]{36}|[a-z]+-[0-9a-f]{12}|a1-a2|b1-b2|c1)(?=/|$)")
 
@@ -78,6 +101,8 @@ class _Current:
             "supabase": self._supabase,
             "push": self._push,
             "voice": self._voice,
+            "openai": self._openai,
+            "azure-stt": self._azure_stt,
             "oembed": self._oembed,
             "yt-dlp": self._yt_dlp,
             "captions": self._captions,
@@ -132,6 +157,63 @@ class _Current:
         except ApiError:
             return 500, {}
 
+    def _openai(self, scope: Any, body: bytes) -> tuple[int, Any]:
+        """Whisper and the small model of Speaking: each asked is the function that asks it."""
+        if scope["path"].endswith("/transcriptions"):
+            try:
+                heard = _faked("transcribe")(b"", "", "")
+            except TranscriptionError as error:
+                refused = {"auth_failed": 401, "rate_limited": 429, "audio_rejected": 400}
+                return refused.get(error.code, 500), {}
+            words = [
+                {"word": w.word, "start": w.start_ms / 1000, "end": w.end_ms / 1000}
+                for w in heard.words
+            ]
+            told = {"text": heard.transcript, "duration": heard.duration_ms / 1000}
+            return 200, told | {"language": "english", "words": words}
+        system = json.loads(body)["messages"][0]["content"]
+        asked = {
+            "grammar checker": "check_grammar_llm",
+            "COHERENCE AND": "assess_coherence",
+            "review the VOCABULARY": "find_vocabulary_evidence",
+            "encouraging feedback": "generate_feedback",
+        }
+        name = next(name for words, name in asked.items() if words in system)
+        try:
+            said = _faked(name)()
+        except Exception:
+            return 418, {}  # not 5xx: that would be asked again
+        return 200, {"choices": [{"message": {"content": json.dumps(said.as_dict())}}]}
+
+    def _azure_stt(self, scope: Any, body: bytes) -> tuple[int, Any]:
+        """Azure's pronunciation assessment."""
+        sent = dict(scope["headers"])[b"pronunciation-assessment"]
+        how = json.loads(base64.b64decode(sent))
+        name = "assess_read_aloud" if how["EnableMiscue"] == "True" else "assess_free_speech"
+        try:
+            found = _faked(name)(body, how["ReferenceText"])
+        except PronunciationError as error:
+            return {"auth_failed": 401, "rate_limited": 429}.get(error.code, 500), {}
+        words = [
+            {
+                "Word": w.word,
+                "AccuracyScore": w.accuracy_score,
+                "ErrorType": w.error_type,
+                "Phonemes": [
+                    {"Phoneme": p.phoneme, "AccuracyScore": p.accuracy_score} for p in w.phonemes
+                ],
+            }
+            for w in found.words
+        ]
+        best = {
+            "AccuracyScore": found.accuracy_score,
+            "FluencyScore": found.fluency_score,
+            "CompletenessScore": found.completeness_score,
+            "PronScore": found.pronunciation_score,
+            "Words": words,
+        }
+        return 200, {"RecognitionStatus": "Success", "NBest": [best]}
+
     def _oembed(self, scope: Any, _: bytes) -> tuple[int, Any]:
         """YouTube's word on whether its player may show a video."""
         asked = dict(parse_qsl(scope["query_string"].decode()))
@@ -174,6 +256,20 @@ class _Current:
     @property
     def provider(self) -> Any:
         return self.app.dependency_overrides.get(get_provider) if self.app else None
+
+
+def _faked(name: str) -> Any:
+    """What the test put in the pipeline's place of this name; the real one is never asked."""
+    found = getattr(orchestration, name)
+    if found is _PIPELINE[name]:
+
+        def refused(*_: Any) -> Any:
+            if name == "transcribe":
+                raise TranscriptionError("auth_failed", "no test put one here")
+            raise PronunciationError("auth_failed", "no test put one here")
+
+        return refused
+    return found
 
 
 async def _read(receive: Any) -> bytes:
@@ -235,6 +331,7 @@ class RustServer:
         self.here = self.current.here = self._python()
         env |= {"YOUTUBE_URL": self.here, "YT_DLP": self._program()}
         env["AZURE_TTS_URL"] = f"{self.here}/voice"
+        env |= {"OPENAI_URL": f"{self.here}/openai", "AZURE_STT_URL": f"{self.here}/azure-stt"}
         if not os.environ.get("RUST_ONLY"):
             env["LEGACY_URL"] = self.here
         self.first = _values(get_settings())
@@ -309,6 +406,17 @@ class RustServer:
         finally:
             self.http.post("/api/test/settings", json=self.sent).raise_for_status()
 
+    def assess(self, job: Any = None, **keys: str | None) -> bool:
+        """The worker's turn: the next answer due, or this job."""
+        changed = self.sent | {key: value or "" for key, value in keys.items()}
+        self.http.post("/api/test/settings", json=changed).raise_for_status()
+        sent = {"job": str(job) if job else None}
+        try:
+            done = self.http.post("/api/test/speaking/work", json=sent).raise_for_status()
+            return bool(done.json())
+        finally:
+            self.http.post("/api/test/settings", json=self.sent).raise_for_status()
+
     def saw(self, response: httpx2.Response) -> None:
         by = response.headers.get("x-served-by", "?")
         route = _IDS.sub("/…", response.request.url.path)
@@ -379,6 +487,30 @@ def install() -> None:
         forget()
         running.reset()
 
+    def run_assess_job(
+        db: Any,
+        _: Any,
+        job: Any,
+        *,
+        openai_api_key: str | None,
+        azure_speech_key: str | None = None,
+        **__: Any,
+    ) -> None:
+        job_id = job.id
+        db.commit()
+        running.assess(job_id, openai_api_key=openai_api_key, azure_speech_key=azure_speech_key)
+
+    def process_one(
+        _: Any, __: Any, ___: str, openai_api_key: str, azure_speech_key: str | None, *____: Any
+    ) -> bool:
+        return running.assess(openai_api_key=openai_api_key, azure_speech_key=azure_speech_key)
+
+    def recover(_: Any) -> int:
+        return int(running.http.post("/api/test/speaking/recover").raise_for_status().json())
+
+    orchestration.run_assess_job = run_assess_job  # type: ignore[assignment]
+    speaking_worker._process_one = process_one  # type: ignore[assignment]
+    speaking_worker.recover = recover  # type: ignore[assignment]
     cleanup.clean_up = clean_up  # type: ignore[assignment]
     reminders.send_reminders = send_reminders  # type: ignore[assignment]
     words.forget_glossary = forget_both

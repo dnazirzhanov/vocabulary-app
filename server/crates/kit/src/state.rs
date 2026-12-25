@@ -21,6 +21,8 @@ pub struct Shared {
     /// For calls to other services; connections are kept and reused.
     pub web: reqwest::Client,
     pub in_flight: AtomicUsize,
+    /// Told when an answer waits to be assessed, so nobody has to keep asking the database.
+    pub waiting: tokio::sync::Notify,
 }
 
 impl std::ops::Deref for App {
@@ -45,6 +47,7 @@ impl App {
             keys: Keys::default(),
             web,
             in_flight: AtomicUsize::new(0),
+            waiting: tokio::sync::Notify::new(),
         })))
     }
 

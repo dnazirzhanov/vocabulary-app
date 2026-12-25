@@ -29,6 +29,7 @@ pub fn router(app: App) -> Router {
         .merge(crate::reports::routes())
         .merge(crate::schedule::routes())
         .merge(crate::shadowing::routes())
+        .merge(crate::speaking::routes())
         .merge(crate::study::routes())
         .merge(crate::sync::routes())
         .merge(crate::tasks::routes())

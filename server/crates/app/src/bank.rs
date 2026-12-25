@@ -19,7 +19,7 @@ pub struct WritingQuestion {
     pub task_type: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct SpeakingQuestion {
     pub id: String,
     /// `spontaneous`, or `pronunciation` with the text to read out.

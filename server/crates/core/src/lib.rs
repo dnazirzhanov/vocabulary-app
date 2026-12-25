@@ -14,4 +14,5 @@ pub mod names;
 pub mod pace;
 pub mod promise;
 pub mod reading;
+pub mod speech;
 pub mod spelling;

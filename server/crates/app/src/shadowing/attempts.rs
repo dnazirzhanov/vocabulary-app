@@ -1,11 +1,11 @@
 //! A learner's own recordings of an exercise.
 
 use super::{not_found, open};
+use crate::recording::{Recording, extension};
 use axum::Json;
 use axum::extract::Multipart;
 use axum::http::HeaderMap;
 use axum::response::Response;
-use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 use slovar_kit::input::Path;
 use slovar_kit::{At, Body, Cx, Error, Result, record, together};
@@ -43,52 +43,6 @@ pub async fn create(cx: Cx, Body(new): Body<New>) -> Result<Json<Attempt>> {
     let exercise = open(&cx.db, &cx.user, new.exercise_id).await?;
     let made = cx.db.first(SQL, &[&Uuid::new_v4(), &cx.user.id, &exercise.id]).await?;
     made.map(Json).ok_or_else(missing)
-}
-
-/// The file's extension, by what the browser recorded: Safari records MP4, not WebM.
-pub fn extension(kind: &str) -> &'static str {
-    match kind.split(';').next().unwrap_or("").trim().to_lowercase().as_str() {
-        "audio/mp4" => ".m4a",
-        "audio/ogg" => ".ogg",
-        "audio/mpeg" => ".mp3",
-        _ => ".webm",
-    }
-}
-
-/// A recording as a browser sends it: the file, its kind and how long it is.
-pub struct Recording {
-    pub content: Bytes,
-    pub kind: String,
-    pub duration_ms: Option<i32>,
-}
-
-impl Recording {
-    pub async fn read(mut form: Multipart, most: usize) -> Result<Self> {
-        let refused = |_| Error::invalid("invalid_request", "Invalid request");
-        let too_large = || Error::new(413, "audio_too_large", "Recording exceeds maximum allowed size");
-        let (mut file, mut duration_ms) = (None, None);
-        while let Some(field) = form.next_field().await.map_err(refused)? {
-            match field.name() {
-                Some("file") => {
-                    let kind = field.content_type().unwrap_or("audio/webm").to_owned();
-                    // Past the route's own limit the body simply ends in an error.
-                    let content = field.bytes().await.map_err(|_| too_large())?;
-                    if content.len() > most {
-                        return Err(too_large());
-                    }
-                    file = Some((content, kind));
-                }
-                Some("duration_ms") => {
-                    let said = field.text().await.map_err(refused)?;
-                    let wrong = |_| Error::invalid("invalid_request", "Invalid fields: duration_ms");
-                    duration_ms = (!said.is_empty()).then(|| said.parse().map_err(wrong)).transpose()?;
-                }
-                _ => {}
-            }
-        }
-        let (content, kind) = file.ok_or_else(|| Error::invalid("invalid_request", "Invalid fields: file"))?;
-        Ok(Self { content, kind, duration_ms })
-    }
 }
 
 pub async fn upload(mut cx: Cx, Path(id): Path<Uuid>, form: Multipart) -> Result<Json<Attempt>> {

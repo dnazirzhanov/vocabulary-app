@@ -5,6 +5,7 @@ use axum::Router;
 use axum::http::StatusCode;
 use axum::routing::delete;
 use slovar_kit::auth::require_recent;
+use slovar_kit::storage::Storage;
 use slovar_kit::{App, Cx, Error, Result, log};
 use std::time::Duration;
 
@@ -13,7 +14,7 @@ pub fn routes() -> Router<App> {
 }
 
 /// The login first: a retry finds it already gone, which counts as deleted, so a failure at any
-/// point can be tried again with the token still valid. Then the learner's row, and everything
+/// point can be tried again with the token still valid. Then their recordings, and the learner's row, and everything
 /// that points at it goes with it; their groups pass to the next member first, and decks nobody
 /// else has go last.
 async fn delete_me(mut cx: Cx) -> Result<StatusCode> {
@@ -21,6 +22,14 @@ async fn delete_me(mut cx: Cx) -> Result<StatusCode> {
     if cx.settings.jwt {
         let (app, subject) = (cx.app.clone(), cx.user.auth_subject.clone());
         cx.outside(delete_login(&app, &subject)).await?;
+    }
+    const VOICE: &str = "SELECT a.storage_path FROM speaking_audio_assets a
+            JOIN speaking_sessions s ON s.id = a.session_id WHERE s.user_id = $1 AND a.deleted_at IS NULL
+        UNION ALL SELECT audio_path FROM shadowing_attempts WHERE user_id = $1 AND audio_path <> ''";
+    let recordings: Vec<String> = cx.db.column(VOICE, &[&cx.user.id]).await?;
+    if !recordings.is_empty() {
+        let storage = cx.app.storage()?;
+        cx.outside(async { remove_all(&storage, &recordings).await }).await?;
     }
     const OWN: &str = "SELECT id FROM decks WHERE owner_id = $1";
     // One given to a group stays with it, and so does one somebody learned from: their progress
@@ -46,6 +55,14 @@ async fn delete_me(mut cx: Cx) -> Result<StatusCode> {
     }
     db.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The storage takes at most a thousand names at once.
+async fn remove_all(storage: &Storage, paths: &[String]) -> Result<()> {
+    for some in paths.chunks(500) {
+        storage.remove(some).await?;
+    }
+    Ok(())
 }
 
 /// Removes a login from Supabase: the one call that needs its secret key.

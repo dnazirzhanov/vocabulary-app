@@ -1,7 +1,9 @@
 """What only the Rust server can be asked: how many times a request waits for the database, and
 faults the Python tests make by replacing a function (tests/rust_exempt.txt)."""
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -9,6 +11,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
+from app.core.db import get_engine
+from app.services.speaking import orchestration as pipeline
+from app.services.speaking.transcription import TranscriptResult
+from app.workers import speaking_worker
+from tests import test_speaking as speaking
 from tests import test_study_sync as device
 from tests import test_sync_api as offline
 from tests.support import rate
@@ -85,3 +93,102 @@ def test_at_most_fifty_exercises_of_ones_own(client: TestClient, db: Session) ->
     # One put away makes room again.
     client.delete(f"/api/shadowing/exercises/{first['id']}")
     assert client.post("/api/shadowing/exercises", json=body).status_code == 201
+
+
+def _work(azure: str | None = None) -> bool:
+    return speaking_worker._process_one(get_engine(), None, "", "key", azure, "")  # type: ignore[arg-type]
+
+
+def test_an_answer_is_assessed_from_the_recording_to_the_feedback(
+    client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    speaking._enable_speaking(monkeypatch)
+    db.execute(text("DELETE FROM speaking_jobs"))
+    db.commit()
+    session = speaking._upload_session(client, "alex")["id"]
+    words = speaking._words_of("I think um that the best place " * 9, wpm=110)
+    said = " ".join(w.word for w in words)
+    heard = TranscriptResult(said, words, words[-1].end_ms + 100, {})
+
+    def answers(**answer: object) -> object:
+        return lambda *_: SimpleNamespace(as_dict=lambda: answer)
+
+    remark = {"category": "grammar", "severity": "minor", "explanation": "Say it once."}
+    wrong = {"original": "um that", "corrected": "that", "explanation": "No.", "category": "VERB"}
+    invented = wrong | {"original": "never said"}
+    texts: list[str] = []
+
+    def azure(wav: bytes, reference: str) -> object:
+        assert wav[:4] == b"RIFF"
+        texts.append(reference)
+        return speaking._make_pron_result(word_count=3)
+
+    for name, stand_in in {
+        "transcribe": lambda *_: heard,
+        "assess_free_speech": azure,
+        "check_grammar_llm": answers(errors=[wrong, invented], score=85),
+        "assess_coherence": answers(score=120, justification="On topic."),
+        "find_vocabulary_evidence": answers(misused=[]),
+        "generate_feedback": answers(summary="Good.", items=[remark, {"category": "mood"}]),
+    }.items():
+        monkeypatch.setattr(pipeline, name, stand_in)
+    assert _work(azure="key")
+    found = client.get(f"/api/speaking/sessions/{session}", headers=speaking.as_("alex")).json()
+    assert found["status"] == "done"
+    assessment = found["assessment"]
+    assert (assessment["grammar_score"], assessment["coherence_score"]) == (85.0, 100.0)
+    assert assessment["pronunciation_score"] == pytest.approx(83.0, abs=0.1)
+    assert [item["explanation"] for item in assessment["feedback_items"]] == ["Say it once."]
+    assert len(texts) == assessment["evidence"]["azure_pa"]["pieces"] > 0
+    assert not any("um" in reference.split() for reference in texts)
+    evidence = assessment["evidence"]
+    assert evidence["grammar"]["error_count"] == 1  # the one never said is left out
+    assert evidence["fluency"]["filled_pauses"] == 9
+    listed = client.get("/api/speaking/sessions", headers=speaking.as_("alex")).json()
+    assert listed[0]["overall_score"] == assessment["overall_score"]
+    assert not _work()  # nothing more to do
+
+
+def test_an_answer_cut_short_with_its_server_is_taken_again_and_not_for_ever(
+    client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The worker died in the middle: its row stayed «claimed», and the learner waited for good."""
+    speaking._enable_speaking(monkeypatch)
+    db.execute(text("DELETE FROM speaking_jobs"))
+    db.commit()
+    session = speaking._upload_session(client, "bela")["id"]
+
+    def died(attempts: int, minutes: int) -> None:
+        sent = {"n": attempts, "at": datetime.now(UTC) - timedelta(minutes=minutes)}
+        db.execute(
+            text("UPDATE speaking_jobs SET status = 'claimed', attempts = :n, claimed_at = :at"),
+            sent,
+        )
+        db.commit()
+
+    died(attempts=1, minutes=5)
+    assert not _work()  # may still be under way
+    died(attempts=1, minutes=11)
+    monkeypatch.setattr(
+        pipeline, "transcribe", lambda *_: speaking._make_transcript_result(word_count=3)
+    )
+    assert _work()
+    shown = client.get(f"/api/speaking/sessions/{session}", headers=speaking.as_("bela")).json()
+    assert shown["status"] == "done"
+    db.execute(text("DELETE FROM speaking_assessments"))
+    db.execute(text("UPDATE speaking_sessions SET status = 'uploaded'"))
+    died(attempts=3, minutes=11)
+    assert _work()
+    shown = client.get(f"/api/speaking/sessions/{session}", headers=speaking.as_("bela")).json()
+    assert (shown["status"], shown["can_retry"]) == ("failed", True)
+
+
+def test_an_account_takes_its_recordings_with_it(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    speaking._enable_speaking(monkeypatch)
+    speaking._upload_session(client, "carl")
+    kept = Path(get_settings().speaking_audio_dir)
+    assert [path for path in kept.rglob("*") if path.is_file()]
+    assert client.delete("/api/me", headers=speaking.as_("carl")).status_code == 204
+    assert [path for path in kept.rglob("*") if path.is_file()] == []

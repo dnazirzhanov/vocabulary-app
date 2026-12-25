@@ -20,10 +20,12 @@ mod me;
 mod promise;
 mod push;
 mod reading;
+mod recording;
 mod reports;
 mod router;
 mod schedule;
 mod shadowing;
+mod speaking;
 mod study;
 mod sync;
 mod tasks;
@@ -68,6 +70,7 @@ async fn serve(app: App) -> std::io::Result<()> {
             tidying.limits.tidy();
         }
     });
+    tokio::spawn(speaking::queue::keep_working(app.clone()));
     axum::serve(listener, router::router(app)).with_graceful_shutdown(asked_to_stop()).await
 }
 

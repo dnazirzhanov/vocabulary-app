@@ -142,14 +142,17 @@ settings! {
     speaking_audio_dir: String = "./.speaking-audio".into(),
     speaking_audio_bucket: String = "speaking-audio".into(),
     openai_api_key: Option<String> = None,
+    /// Tests put servers of their own here; Azure's else follows from the region.
+    openai_url: String = "https://api.openai.com/v1".into(),
+    azure_stt_url: Option<String> = None,
+    /// How many recorded answers this process assesses at once; 0: another does.
+    speaking_at_once: usize = 0,
     azure_speech_key: Option<String> = None,
     /// An EU region (GDPR).
     azure_speech_region: String = "westeurope".into(),
     /// Tests put a server of their own here; else it follows from the region.
     azure_tts_url: Option<String> = None,
     pronunciations_per_day: usize = 500,
-    speaking_worker_id: String = "default".into(),
-    language_tool_url: Option<String> = None,
     writing_submissions_per_day: usize = 30,
     writing_max_answer_chars: usize = 6000,
 }
@@ -213,6 +216,14 @@ impl Settings {
 
     pub fn auth_admin_url(&self) -> String {
         self.auth_admin_url.clone().or_else(|| self.auth_issuer.clone()).unwrap_or_default()
+    }
+
+    pub fn azure_stt_url(&self) -> String {
+        let by_region = || {
+            let host = format!("https://{}.stt.speech.microsoft.com", self.azure_speech_region);
+            format!("{host}/speech/recognition/conversation/cognitiveservices/v1")
+        };
+        self.azure_stt_url.clone().unwrap_or_else(by_region)
     }
 
     pub fn azure_tts_url(&self) -> String {
