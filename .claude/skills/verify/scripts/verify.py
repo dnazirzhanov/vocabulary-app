@@ -57,6 +57,9 @@ def groups() -> list[list[str]]:
 
 
 def main() -> int:
+    if sys.argv[1:2] == ["--files"]:  # for CI: the files of one part, "2" of the parts
+        print(" ".join(groups()[int(sys.argv[2]) - 1]))
+        return 0
     lock = open(Path(tempfile.gettempdir()) / "vocab-verify.lock", "w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

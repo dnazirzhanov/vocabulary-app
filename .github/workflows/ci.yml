@@ -1,5 +1,9 @@
 name: CI
 
+# Fast by shape, not by leaving things out (docs/rust/ci.md):
+# - the server is compiled once, in "build", and not at all when nothing it is made of changed;
+# - everything else runs side by side; the long suites are split into parts;
+# - "passed" is the one verdict: green only when every job is.
 on:
   pull_request:
   push:
@@ -8,14 +12,70 @@ on:
 permissions:
   contents: read
 
+# A newer push makes the older run pointless. On main every commit keeps its verdict.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  backend:
+  # The program every test below talks to.
+  build:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: none
+    steps:
+      - uses: actions/checkout@v7
+      - id: same
+        uses: actions/cache@v6
+        with:
+          path: slovar
+          key: slovar-${{ hashFiles('server/Cargo.*', 'server/rust-toolchain.toml', 'server/crates/**', 'server/migrations/**', 'content/**', 'web/public/reading/**') }}
+      - if: steps.same.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+      - if: steps.same.outputs.cache-hit != 'true'
+        working-directory: server
+        run: cargo build --locked && cp target/debug/slovar ../slovar
+      - uses: actions/upload-artifact@v7
+        with:
+          name: slovar
+          path: slovar
+          retention-days: 3
+
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: none
     defaults:
       run:
-        working-directory: backend
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+
+  # The behaviour itself: the same HTTP tests asked of both servers.
+  api:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        server: [rust, python]
+        part: [1, 2, 3, 4]
+    name: api (${{ matrix.server }}, ${{ matrix.part }}/4)
     services:
-      postgres:
+      postgres: &postgres
         image: postgres:17
         env:
           POSTGRES_USER: vocab
@@ -24,16 +84,43 @@ jobs:
         ports: ["5432:5432"]
         options: >-
           --health-cmd pg_isready
-          --health-interval 5s
+          --health-interval 2s
           --health-timeout 5s
-          --health-retries 10
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql+psycopg://vocab:vocab@localhost:5432/vocab_test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - uses: actions/download-artifact@v8
+        with:
+          name: slovar
+      # The speaking tests convert real recordings.
+      - run: sudo apt-get update -qq && sudo apt-get install -qqy --no-install-recommends ffmpeg
+      - name: Tests
+        working-directory: backend
+        run: |
+          uv sync --locked
+          chmod +x ../slovar
+          if [ "${{ matrix.server }}" = rust ]; then export RUST_SERVER="$PWD/../slovar"; fi
+          uv run pytest $(python3 ../.claude/skills/verify/scripts/verify.py --files ${{ matrix.part }})
+
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres: *postgres
     env:
       ENVIRONMENT: test
       DATABASE_URL: postgresql+psycopg://vocab:vocab@localhost:5432/vocab_test
-      TEST_DATABASE_URL: postgresql+psycopg://vocab:vocab@localhost:5432/vocab_test
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
       - run: uv sync --locked
@@ -43,33 +130,16 @@ jobs:
       - run: uv run python -m app.cli validate-content ../content/a1-a2 ../content/b1-b2 ../content/c1
       - run: uv run alembic upgrade head
       - run: uv run alembic check # models and migrations must not drift apart
-      # The speaking tests convert real recordings, as the worker does in production.
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-      - run: uv run pytest
-      # The nightly backup's scripts on every change (docs/backups.md): dump the test database,
-      # encrypted, then restore it into an empty one and check it.
-      - name: Backup scripts restore what they dump
-        working-directory: .
-        env:
-          BACKUP_PASSPHRASE: ci-only-passphrase
-        run: |
-          sudo apt-get install -y postgresql-common
-          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-          sudo apt-get install -y postgresql-client-17
-          export PATH="/usr/lib/postgresql/17/bin:$PATH"
-          scripts/test-db-url.sh
-          scripts/backup.sh "$TEST_DATABASE_URL" /tmp/backup
-          psql postgresql://vocab:vocab@localhost:5432/vocab_test -c "CREATE DATABASE vocab_restore"
-          scripts/restore-check.sh /tmp/backup/app-*.dump.enc postgresql://vocab:vocab@localhost:5432/vocab_restore /tmp/backup/manifest-*.txt.enc
 
   web:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -82,67 +152,111 @@ jobs:
       - run: npm run build
 
   e2e:
+    needs: build
     runs-on: ubuntu-latest
-    # Playwright's own image ships the browser and its system libraries, so nothing is installed
-    # per run (installing them took up to 10 minutes on a slow day). Same version as package.json.
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5]
+    name: e2e (${{ matrix.part }}/5)
+    # Playwright's own image ships the browser and its system libraries. Same version as package.json.
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
       options: --ipc=host
-    # A stuck run fails instead of hanging.
-    timeout-minutes: 15
     services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_USER: vocab
-          POSTGRES_PASSWORD: vocab
-          POSTGRES_DB: vocab_test
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
+      postgres: *postgres
     env:
-      ENVIRONMENT: test
       # Inside a job container, services are reached by name.
-      DATABASE_URL: postgresql+psycopg://vocab:vocab@postgres:5432/vocab_test
+      DATABASE_URL: postgresql://vocab:vocab@postgres:5432/vocab_test
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-        with:
-          enable-cache: true
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - name: Prepare database
-        working-directory: backend
+      - uses: actions/download-artifact@v8
+        with:
+          name: slovar
+      - name: Prepare
         run: |
-          uv sync --locked
-          uv run alembic upgrade head
-          uv run python -m app.cli load-content ../content/a1-a2 ../content/b1-b2 ../content/c1
-          uv run python -m app.cli load-shadowing ../content/shadowing
-      - name: Install web dependencies
+          chmod +x slovar
+          ./slovar release
+          cd web && npm ci
+      - name: Browser tests
         working-directory: web
-        run: npm ci
-      - name: Run end-to-end tests
-        working-directory: web
-        run: npx playwright test
-      - uses: actions/upload-artifact@v4
+        run: SLOVAR="$PWD/../slovar" npx playwright test --shard=${{ matrix.part }}/5
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: playwright-traces
+          name: playwright-traces-${{ matrix.part }}
           path: web/test-results
           retention-days: 7
 
+  # The nightly backup's scripts (docs/backups.md): dump a database, encrypted, then restore it
+  # into an empty one and check it.
+  backup:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres: *postgres
+    env:
+      DATABASE_URL: postgresql://vocab:vocab@localhost:5432/vocab_test
+      BACKUP_PASSPHRASE: ci-only-passphrase
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: slovar
+      - run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -qqy postgresql-client-17
+          export PATH="/usr/lib/postgresql/17/bin:$PATH"
+          chmod +x slovar && ./slovar release
+          scripts/test-db-url.sh
+          scripts/backup.sh "$DATABASE_URL" /tmp/backup
+          psql "$DATABASE_URL" -c "CREATE DATABASE vocab_restore"
+          scripts/restore-check.sh /tmp/backup/app-*.dump.enc postgresql://vocab:vocab@localhost:5432/vocab_restore /tmp/backup/manifest-*.txt.enc
+
+  # What production runs, built as Fly builds it, started and asked a few questions.
   image:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres: *postgres
     steps:
-      - uses: actions/checkout@v4
-      - name: Build the production image
-        run: >
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: server/Dockerfile
+          load: true
+          tags: slovar
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            VITE_SUPABASE_URL=https://example.supabase.co
+            VITE_SUPABASE_PUBLISHABLE_KEY=ci-placeholder
+      - run: server/tools/smoke.sh slovar postgresql://vocab:vocab@localhost:5432/vocab_test
+
+  # The Python app's image, until production no longer runs it (docs/rust/cutover.md).
+  python-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: >
           docker build -t vocabulary-app
           --build-arg VITE_SUPABASE_URL=https://example.supabase.co
           --build-arg VITE_SUPABASE_PUBLISHABLE_KEY=ci-placeholder .
+
+  passed:
+    if: always()
+    needs: [build, server, api, python, web, e2e, backup, image, python-image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo '${{ toJSON(needs) }}' | jq -e 'all(.[]; .result == "success")'

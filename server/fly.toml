@@ -1,0 +1,52 @@
+# Production on Fly.io, the Rust server (docs/rust/cutover.md). From the repository's root:
+#   fly deploy --config server/fly.toml --ha=false
+# One machine: the web app, the API and the assessing of recordings are one program. Secrets are the
+# same as the Python app's and stay as they are in Fly.
+app = "slovar-kg"
+primary_region = "arn" # next to the database (Supabase eu-north-1)
+
+[build]
+  dockerfile = "Dockerfile"
+
+# Baked into the web app at build time; public by design.
+[build.args]
+  VITE_SUPABASE_URL = "https://xlhiwcabkwgojbfhurmp.supabase.co"
+  VITE_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_2xSwjU-AOTdCIJjY3C0yyw_McPDxa2i"
+
+[env]
+  AUTH_ISSUER = "https://xlhiwcabkwgojbfhurmp.supabase.co/auth/v1"
+  # The Android app's pages come from https://localhost inside it (ADR 0063).
+  ALLOWED_ORIGINS = "https://localhost"
+  SPEAKING_STORAGE_MODE = "supabase"
+  AZURE_SPEECH_REGION = "westeurope"
+  # Recordings assessed side by side. Each waits on OpenAI and Azure; ffmpeg runs for a moment.
+  SPEAKING_AT_ONCE = "2"
+
+# Migrations and content, once per deployment, before the new version starts.
+[deploy]
+  release_command = "slovar release"
+
+[processes]
+  app = "slovar"
+
+[http_service]
+  processes = ["app"]
+  internal_port = 8000
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/api/health/ready"
+    grace_period = "5s"
+    interval = "30s"
+    timeout = "5s"
+
+# The server itself takes about 25 MB. The rest is for ffmpeg and yt-dlp, which run now and then;
+# 256 MB may do (docs/rust/cutover.md says how to find out).
+[[vm]]
+  processes = ["app"]
+  size = "shared-cpu-1x"
+  memory = "512mb"
