@@ -2,6 +2,7 @@
 
 use crate::days::{between, plus};
 use jiff::civil::Date;
+use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 pub const DEFAULT_TARGET: i64 = 5;
@@ -123,10 +124,20 @@ pub fn tenths(value: f64) -> f64 {
     (value * 10.0).round_ties_even() / 10.0
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Change {
     Lower,
     Raise,
+}
+
+impl Change {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Lower => "lower",
+            Self::Raise => "raise",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -158,7 +169,7 @@ pub fn suggest(
     if ramping {
         return None;
     }
-    let rate = (recall.reviewed > 0).then(|| recall.recalled as f64 / recall.reviewed as f64);
+    let rate = (recall.reviewed > 0).then_some(recall.recalled as f64 / recall.reviewed as f64);
     let mut past: Vec<_> = history.iter().copied().filter(|(day, _)| *day < today).collect();
     past.sort();
 
@@ -170,7 +181,13 @@ pub fn suggest(
             let value = (achieved.ceil() as i64).max(1);
             if value < target {
                 let achieved_per_day = Some(achieved);
-                return Some(Suggestion { change: Change::Lower, value, reason: "missed_target", achieved_per_day, recall: None });
+                return Some(Suggestion {
+                    change: Change::Lower,
+                    value,
+                    reason: "missed_target",
+                    achieved_per_day,
+                    recall: None,
+                });
             }
         }
         if let Some(rate) = rate
@@ -179,7 +196,13 @@ pub fn suggest(
         {
             let value = ((target as f64 * 0.7).floor() as i64).max(1);
             if value < target {
-                return Some(Suggestion { change: Change::Lower, value, reason: "low_recall", achieved_per_day: None, recall: Some(rate) });
+                return Some(Suggestion {
+                    change: Change::Lower,
+                    value,
+                    reason: "low_recall",
+                    achieved_per_day: None,
+                    recall: Some(rate),
+                });
             }
         }
     }
@@ -192,7 +215,13 @@ pub fn suggest(
             && rate >= 0.85
         {
             let value = ((target as f64 * 1.3).round_ties_even() as i64).max(target + 1).min(MAX_TARGET);
-            return Some(Suggestion { change: Change::Raise, value, reason: "steady", achieved_per_day: None, recall: Some(rate) });
+            return Some(Suggestion {
+                change: Change::Raise,
+                value,
+                reason: "steady",
+                achieved_per_day: None,
+                recall: Some(rate),
+            });
         }
     }
     None

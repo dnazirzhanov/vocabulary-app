@@ -117,7 +117,10 @@ fn cross_origin(headers: &mut HeaderMap, origin: HeaderValue, preflight: bool) {
 }
 
 pub fn accepts_gzip(headers: &HeaderMap) -> bool {
-    headers.get(header::ACCEPT_ENCODING).and_then(|value| value.to_str().ok()).is_some_and(|value| value.contains("gzip"))
+    headers
+        .get(header::ACCEPT_ENCODING)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.contains("gzip"))
 }
 
 async fn shrunk(response: Response) -> Response {

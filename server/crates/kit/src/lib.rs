@@ -20,4 +20,6 @@ pub use error::{Error, Result};
 pub use input::Body;
 pub use settings::Settings;
 pub use state::App;
+/// For [`together!`].
+pub use tokio;
 pub use wire::At;

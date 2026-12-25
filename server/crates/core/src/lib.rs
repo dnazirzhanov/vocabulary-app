@@ -8,5 +8,7 @@ pub mod days;
 pub mod fsrs;
 pub mod ladder;
 pub mod lesson;
+pub mod names;
 pub mod pace;
+pub mod promise;
 pub mod spelling;

@@ -41,7 +41,8 @@ impl Limits {
     pub fn used(&self, limit: &Limit, user: Uuid) -> usize {
         let now = Instant::now();
         let recent = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let within = |times: &VecDeque<Instant>| times.iter().filter(|t| now.duration_since(**t) <= limit.window).count();
+        let within =
+            |times: &VecDeque<Instant>| times.iter().filter(|t| now.duration_since(**t) <= limit.window).count();
         recent.get(&(limit.name, user)).map_or(0, within)
     }
 

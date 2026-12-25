@@ -18,6 +18,10 @@ os.environ["DEEPSEEK_API_KEY"] = ""
 # The ready-made course is hidden in production (ADR 0093); the suite still proves it works.
 os.environ["COURSE_DECKS"] = "true"
 
+from tests import rust_server
+
+rust_server.install()  # with RUST_SERVER set, the same tests are asked of the Rust server
+
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
@@ -54,6 +58,11 @@ END $$;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO anon, authenticated;
 """
+
+
+def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
+    for line in rust_server.summary():
+        terminalreporter.write_line(line)
 
 
 @pytest.fixture(scope="session")

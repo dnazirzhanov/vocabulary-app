@@ -22,4 +22,14 @@ stays until the Rust one is proven with copies of real requests.
 4. Worker, CI, docs, skills, shadow-traffic tool, web start from saved data.
 
 ## Done
-(nothing yet)
+- `core`: scheduling, lesson queue, spelling, ladder, pace, promise, names; proven against
+  `web/src/study/vectors.json`.
+- `kit`: settings, database (trips counted), sign-in, input, limits, HTTP around every request.
+- `app`: lessons, pace, progress, library, deck page, words, glossary, profile, promise, card reports,
+  client errors, health, the web app's files.
+- Conformance: `RUST_SERVER=../server/target/debug/slovar uv run pytest tests/...` asks the Python
+  HTTP tests of the Rust server (`backend/tests/rust_server.py`). It lists what is still passed on.
+
+## Next
+Decks (writing), groups, sync, group tests, tasks, readings, push and reminders, cleanup, schedule,
+mentor, shadowing, speaking, writing, the worker; then CI, docs, shadow traffic, web start.

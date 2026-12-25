@@ -35,8 +35,7 @@ pub fn midnight(day: Date, zone: &TimeZone) -> Timestamp {
 
 /// An hour the clocks skip becomes the hour after; one they repeat, its first showing.
 fn moment_at(day: Date, hour: i8, zone: &TimeZone) -> Timestamp {
-    zone.to_timestamp(day.to_datetime(time(hour, 0, 0, 0)))
-        .unwrap_or(Timestamp::MAX)
+    zone.to_timestamp(day.to_datetime(time(hour, 0, 0, 0))).unwrap_or(Timestamp::MAX)
 }
 
 pub fn plus(day: Date, days: i64) -> Date {

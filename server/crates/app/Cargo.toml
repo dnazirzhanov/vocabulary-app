@@ -10,6 +10,16 @@ publish.workspace = true
 slovar-core.workspace = true
 slovar-kit.workspace = true
 axum.workspace = true
+futures-util.workspace = true
+jiff.workspace = true
+mimalloc.workspace = true
+rand.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tokio-postgres.workspace = true
+uuid.workspace = true
 
 [lints]
 workspace = true

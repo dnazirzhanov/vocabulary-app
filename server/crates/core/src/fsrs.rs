@@ -28,8 +28,8 @@ const MIN_STABILITY: f64 = 0.001;
 const LEARNING_STEPS: [SignedDuration; 2] = [SignedDuration::from_mins(1), SignedDuration::from_mins(10)];
 const RELEARNING_STEPS: [SignedDuration; 1] = [SignedDuration::from_mins(10)];
 const W: [f64; 21] = [
-    0.212, 1.2931, 2.3065, 8.2956, 6.4133, 0.8334, 3.0194, 0.001, 1.8722, 0.1666, 0.796, 1.4835,
-    0.0614, 0.2629, 1.6483, 0.6014, 1.8729, 0.5425, 0.0912, 0.0658, 0.1542,
+    0.212, 1.2931, 2.3065, 8.2956, 6.4133, 0.8334, 3.0194, 0.001, 1.8722, 0.1666, 0.796, 1.4835, 0.0614, 0.2629,
+    1.6483, 0.6014, 1.8729, 0.5425, 0.0912, 0.0658, 0.1542,
 ];
 
 /// A word's schedule, as `user_word_progress` keeps it.
@@ -86,9 +86,8 @@ pub fn seconds(span: SignedDuration) -> i64 {
 /// One FSRS review: the card after it, and its interval in days (`None` for a learning step).
 fn step(card: Option<&Card>, rating: i16, now: Timestamp, zone: &TimeZone) -> (Card, Option<i64>) {
     let (state, at_step) = card.map_or((LEARNING, 0), |c| (c.state, c.step.unwrap_or(0)));
-    let elapsed = card
-        .and_then(|c| c.last_reviewed_at)
-        .map(|last| between(study_day(last, zone), study_day(now, zone)).max(0));
+    let elapsed =
+        card.and_then(|c| c.last_reviewed_at).map(|last| between(study_day(last, zone), study_day(now, zone)).max(0));
 
     let (stability, difficulty) = match card.and_then(|c| Some((c.stability?, c.difficulty?))) {
         None => (W[rating as usize - 1].max(MIN_STABILITY), initial_difficulty(rating).clamp(1.0, 10.0)),

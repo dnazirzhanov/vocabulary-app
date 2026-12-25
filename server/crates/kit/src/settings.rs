@@ -198,10 +198,14 @@ impl Settings {
     }
 }
 
-/// Whether a sign-in (`supabase|<id>`) is on a comma-separated list of sign-ins or bare ids.
+/// Whether a sign-in (`supabase|<id>`) is on a comma-separated list of sign-ins or bare ids. A
+/// name ending in `*` is a prefix; `*` alone is everyone.
 pub fn listed(list: &str, subject: &str) -> bool {
     let bare = subject.split_once('|').map_or(subject, |(_, id)| id);
-    list.split(',').map(str::trim).any(|name| !name.is_empty() && (name == "*" || name == subject || name == bare))
+    list.split(',').map(str::trim).filter(|name| !name.is_empty()).any(|name| match name.strip_suffix('*') {
+        Some(prefix) => subject.starts_with(prefix) || bare.starts_with(prefix),
+        None => name == subject || name == bare,
+    })
 }
 
 fn parse_dotenv(text: &str) -> impl Iterator<Item = (String, String)> {
@@ -213,4 +217,19 @@ fn parse_dotenv(text: &str) -> impl Iterator<Item = (String, String)> {
         let bare = || value.split(" #").next().unwrap_or("").trim();
         (!key.starts_with('#')).then(|| (key.trim().to_lowercase(), quoted.unwrap_or_else(bare).to_owned()))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::listed;
+
+    #[test]
+    fn a_list_names_a_sign_in_whole_bare_or_by_its_beginning() {
+        for list in ["supabase|abc-1", "x, abc-1", "*", "abc-*", "supabase|a*"] {
+            assert!(listed(list, "supabase|abc-1"), "{list}");
+        }
+        for list in ["", " , ", "abc", "bc-*", "ABC-1"] {
+            assert!(!listed(list, "supabase|abc-1"), "{list}");
+        }
+    }
 }

@@ -20,7 +20,7 @@ from pathlib import Path
 ROOT = Path(
     subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip()
 )
-BACKEND, WEB = ROOT / "backend", ROOT / "web"
+BACKEND, WEB, SERVER = ROOT / "backend", ROOT / "web", ROOT / "server"
 GROUPS = 4  # the backend suite's parts
 AT_ONCE = max(2, (os.cpu_count() or 4) - 2)  # leaves the computer usable
 LIMIT_S = 600  # a part still running after this has hung
@@ -71,6 +71,9 @@ def main() -> int:
         ("prettier", ["npm", "run", "-s", "format:check"], WEB, None),
         ("tsc", ["npm", "run", "-s", "typecheck"], WEB, None),
         ("web unit", ["npm", "test"], WEB, None),
+        ("rustfmt", ["cargo", "fmt", "--check"], SERVER, None),
+        # One after the other: cargo lets only one build at a time.
+        ("rust", ["sh", "-c", "cargo clippy -q --all-targets -- -D warnings && cargo test -q"], SERVER, None),
     ]
     if "--quick" not in sys.argv:
         for i, files in enumerate(groups(), 1):

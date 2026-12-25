@@ -1,6 +1,6 @@
 //! The database. The server is 7 ms away from it, so what a request costs is its *trips*, not its
-//! queries: queries that don't need each other's answers go together (`tokio::try_join!` on one
-//! [`Db`]) and share one trip. `trips` counts them, and tests hold each screen to a number.
+//! queries: queries that don't need each other's answers go together ([`together!`](crate::together)
+//! on one [`Db`]) and share one trip. `trips` counts them, and tests hold each screen to a number.
 
 use crate::error::{Error, Result};
 use deadpool_postgres::{Manager, ManagerConfig, Object, Pool, RecyclingMethod, Runtime};
@@ -8,10 +8,35 @@ use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, Server
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant};
-use tokio_postgres::types::ToSql;
 pub use tokio_postgres::Row;
+use tokio_postgres::types::ToSql;
 
 pub type Param<'a> = &'a (dyn ToSql + Sync);
+
+/// Something read from a row, by its columns' names. Written with [`record!`](crate::record).
+pub trait Record: Sized {
+    fn read(row: &Row) -> Result<Self>;
+}
+
+/// A struct and how it is read from a row: each field is the column of the same name.
+#[macro_export]
+macro_rules! record {
+    ($(#[$meta:meta])* $vis:vis struct $name:ident { $($(#[$field_meta:meta])* $field_vis:vis $field:ident : $kind:ty),* $(,)? }) => {
+        $(#[$meta])* $vis struct $name { $($(#[$field_meta])* $field_vis $field: $kind,)* }
+        impl $crate::db::Record for $name {
+            fn read(row: &$crate::db::Row) -> $crate::Result<Self> {
+                Ok(Self { $($field: row.try_get(stringify!($field))?,)* })
+            }
+        }
+    };
+}
+
+/// Runs queries that don't need each other's answers in one trip; the first failure is the result.
+/// `let (decks, due) = together!(db.all(..), db.value(..))?;`
+#[macro_export]
+macro_rules! together {
+    ($($query:expr),+ $(,)?) => { $crate::tokio::try_join!($(async { $query.await }),+) };
+}
 
 /// What one request asked of the database.
 #[derive(Debug, Default)]
@@ -66,6 +91,16 @@ impl Db {
 
     pub async fn opt(&self, sql: &str, params: &[Param<'_>]) -> Result<Option<Row>> {
         Ok(self.rows(sql, params).await?.into_iter().next())
+    }
+
+    /// Every row, as `T`.
+    pub async fn all<T: Record>(&self, sql: &str, params: &[Param<'_>]) -> Result<Vec<T>> {
+        self.rows(sql, params).await?.iter().map(T::read).collect()
+    }
+
+    /// The first row, as `T`.
+    pub async fn first<T: Record>(&self, sql: &str, params: &[Param<'_>]) -> Result<Option<T>> {
+        self.opt(sql, params).await?.as_ref().map(T::read).transpose()
     }
 
     pub async fn one(&self, sql: &str, params: &[Param<'_>]) -> Result<Row> {

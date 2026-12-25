@@ -78,11 +78,20 @@ fn queues() {
     for case in list(&cases(), "queues") {
         let read = |value: &Value| -> Vec<(String, String, bool)> {
             let steps = value.as_array().unwrap().iter();
-            steps.map(|s| (s[0].as_str().unwrap().into(), s[1].as_str().unwrap().into(), s[2].as_bool().unwrap())).collect()
+            steps
+                .map(|s| (s[0].as_str().unwrap().into(), s[1].as_str().unwrap().into(), s[2].as_bool().unwrap()))
+                .collect()
         };
         let mut plan: Vec<_> = read(&case[0])
             .into_iter()
-            .map(|(id, word_id, new)| lesson::Step { id, kind: lesson::Kind::Card, word_id, new, tiles: None, hint: None })
+            .map(|(id, word_id, new)| lesson::Step {
+                id,
+                kind: lesson::Kind::Card,
+                word_id,
+                new,
+                tiles: None,
+                hint: None,
+            })
             .collect();
         let place = lesson::requeue(&mut plan, case[1].as_u64().unwrap() as usize, case[2].as_str().unwrap());
         assert_eq!(place.is_none(), case[3].is_null(), "{case}");
@@ -104,9 +113,16 @@ fn paces() {
         let share = day(6).map_or(0, |due| pace::deadline_share(int(5), today, due));
         assert_eq!(share, int(7), "{case}");
         let plan = pace::plan_day(pace::Day {
-            target: int(0), ramp_week, new_today: int(8), due: int(9), deadline: day(6), share, extra: int(10),
+            target: int(0),
+            ramp_week,
+            new_today: int(8),
+            due: int(9),
+            deadline: day(6),
+            share,
+            extra: int(10),
         });
-        let got = serde_json::json!([plan.goal, plan.remaining, plan.next_lesson_size, plan.bonus, plan.blocked_by_reviews]);
+        let got =
+            serde_json::json!([plan.goal, plan.remaining, plan.next_lesson_size, plan.bonus, plan.blocked_by_reviews]);
         assert_eq!(got, case[11], "{case}");
     }
 }
@@ -116,29 +132,48 @@ fn spelling_ladder() {
     let all = cases();
     let spelled = |value: &Value| {
         (!value.is_null()).then(|| ladder::Spelled {
-            rung: value[0].as_i64().unwrap() as i16, due_at: ms(&value[1]), last_spelled_at: ms(&value[2]),
+            rung: value[0].as_i64().unwrap() as i16,
+            due_at: ms(&value[1]),
+            last_spelled_at: ms(&value[2]),
         })
     };
     for case in list(&all["ladder"], "steps") {
-        let after = ladder::after(spelled(&case[0]).as_ref(), case[1].as_bool().unwrap(), ms(&case[2]), &zone(&case[3]));
+        let after =
+            ladder::after(spelled(&case[0]).as_ref(), case[1].as_bool().unwrap(), ms(&case[2]), &zone(&case[3]));
         assert_eq!(Some(after), spelled(&case[4]), "{case}");
     }
     let mut rng = SmallRng::seed_from_u64(1);
     for case in list(&all["ladder"], "picks") {
         let mut words = ladder::Words {
-            met: strings(&case[0]), today: strings(&case[1]), deck: strings(&case[2]), today_start: ms(&case[4]),
+            met: strings(&case[0]),
+            today: strings(&case[1]),
+            deck: strings(&case[2]),
+            today_start: ms(&case[4]),
             ..Default::default()
         };
         for row in case[3].as_array().unwrap() {
             let word = row[0].as_str().unwrap().to_owned();
             words.ladder_order.push(word.clone());
-            let at = ladder::Spelled { rung: row[1].as_i64().unwrap() as i16, due_at: ms(&row[2]), last_spelled_at: ms(&row[3]) };
+            let at = ladder::Spelled {
+                rung: row[1].as_i64().unwrap() as i16,
+                due_at: ms(&row[2]),
+                last_spelled_at: ms(&row[3]),
+            };
             words.ladder.insert(word, at);
         }
         let (now, mode) = (ms(&case[5]), serde_json::from_value(case[6].clone()).unwrap());
         assert_eq!(words.pick(mode, case[7].as_u64().unwrap() as usize, now, &mut rng), strings(&case[8]), "{case}");
         let seen = words.overview(now);
-        let got = serde_json::json!([seen.ready, seen.due, seen.today, seen.today_left, seen.hard, seen.known, seen.met, seen.words]);
+        let got = serde_json::json!([
+            seen.ready,
+            seen.due,
+            seen.today,
+            seen.today_left,
+            seen.hard,
+            seen.known,
+            seen.met,
+            seen.words
+        ]);
         assert_eq!(got, case[9], "{case}");
     }
     for case in list(&all["ladder"], "words") {
