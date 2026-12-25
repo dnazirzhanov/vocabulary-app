@@ -426,6 +426,17 @@ class RustServer:
 server = RustServer(BINARY) if BINARY else None
 
 
+def release() -> list[Any]:
+    """What a deploy runs before the new version starts; what it logged."""
+    with tempfile.TemporaryDirectory() as folder:
+        env = os.environ | {"SPEAKING_AUDIO_DIR": folder, "SPEAKING_STORAGE_MODE": "filesystem"}
+        done = subprocess.run(  # noqa: S603
+            [str(BINARY), "release"], env=env, capture_output=True, text=True, check=False
+        )
+    assert done.returncode == 0, done.stdout
+    return [json.loads(line) for line in done.stdout.splitlines()]
+
+
 def client_for(running: RustServer) -> Callable[..., httpx2.Client]:
     """What stands in for Starlette's `TestClient`."""
 

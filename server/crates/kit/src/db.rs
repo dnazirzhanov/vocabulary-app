@@ -31,12 +31,44 @@ macro_rules! record {
     };
 }
 
-/// Runs queries that don't need each other's answers in one trip; the first failure is the result.
+/// Runs queries that don't need each other's answers in one trip.
 /// `let (decks, due) = together!(db.all(..), db.value(..))?;`
+///
+/// When several fail, the one written first is the answer, whichever the database returned first:
+/// «not found» before «not allowed» is a decision, never a race.
 #[macro_export]
 macro_rules! together {
-    ($($query:expr),+ $(,)?) => { $crate::tokio::try_join!($(async { $query.await }),+) };
+    ($($query:expr),+ $(,)?) => {
+        $crate::db::Together::result($crate::tokio::join!(biased; $(async { $query.await }),+))
+    };
 }
+
+/// Several results as one: all the values, or the first failure in the order written.
+pub trait Together {
+    type Values;
+    fn result(self) -> Result<Self::Values>;
+}
+
+macro_rules! together_results {
+    ($($value:ident)+) => {
+        impl<$($value),+> Together for ($(Result<$value>,)+) {
+            type Values = ($($value,)+);
+            #[allow(non_snake_case)]
+            fn result(self) -> Result<Self::Values> {
+                let ($($value,)+) = self;
+                Ok(($($value?,)+))
+            }
+        }
+    };
+}
+together_results!(A);
+together_results!(A B);
+together_results!(A B C);
+together_results!(A B C D);
+together_results!(A B C D E);
+together_results!(A B C D E F);
+together_results!(A B C D E F G);
+together_results!(A B C D E F G H);
 
 /// What one request asked of the database.
 #[derive(Debug, Default)]
@@ -140,6 +172,11 @@ impl Db {
             self.conn().execute(&statement, params).await
         })
         .await
+    }
+
+    /// Several statements, without parameters: a migration.
+    pub async fn script(&self, sql: &str) -> Result<()> {
+        self.send(self.conn().batch_execute(sql)).await
     }
 
     /// From here to [`Db::commit`] is all or nothing: dropped before it, everything is undone.
@@ -258,5 +295,21 @@ impl ServerCertVerifier for AnyCertificate {
 
     fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
         self.0.signature_verification_algorithms.supported_schemes()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Error, Result};
+
+    #[tokio::test]
+    async fn the_failure_written_first_is_the_answer_however_late_it_comes() {
+        let late = async {
+            tokio::task::yield_now().await;
+            Err::<(), _>(Error::missing("deck_not_found", "No such deck"))
+        };
+        let early = async { Err::<(), _>(Error::missing("group_not_found", "No such group")) };
+        let result: Result<((), ())> = together!(late, early);
+        assert!(format!("{:?}", result.unwrap_err()).contains("deck_not_found"));
     }
 }

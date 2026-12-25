@@ -10,6 +10,7 @@ pub mod input;
 pub mod legacy;
 pub mod limits;
 pub mod log;
+pub mod migrate;
 pub mod settings;
 pub mod state;
 pub mod storage;

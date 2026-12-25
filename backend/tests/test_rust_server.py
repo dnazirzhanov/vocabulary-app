@@ -16,6 +16,7 @@ from app.core.db import get_engine
 from app.services.speaking import orchestration as pipeline
 from app.services.speaking.transcription import TranscriptResult
 from app.workers import speaking_worker
+from tests import rust_server
 from tests import test_speaking as speaking
 from tests import test_study_sync as device
 from tests import test_sync_api as offline
@@ -192,3 +193,28 @@ def test_an_account_takes_its_recordings_with_it(
     assert [path for path in kept.rglob("*") if path.is_file()]
     assert client.delete("/api/me", headers=speaking.as_("carl")).status_code == 204
     assert [path for path in kept.rglob("*") if path.is_file()] == []
+
+
+def test_a_release_changes_nothing_the_second_time_and_takes_over_from_alembic(
+    db: Session,
+) -> None:
+    words = "SELECT count(*), max(headword) FROM deck_words JOIN words ON id = word_id"
+    before = db.execute(text(words)).one()
+    db.commit()
+    said = {line["message"]: line for line in rust_server.release()}
+    assert said["the database is up to date"]["applied"] == 0
+    assert db.execute(text(words)).one() == before
+
+    # A database Alembic made is taken as having the first migration, if it has all of Alembic's.
+    db.execute(text("DROP TABLE schema_migrations"))
+    db.execute(text("CREATE TABLE alembic_version (version_num varchar(32))"))
+    db.execute(text("ALTER TABLE alembic_version ENABLE ROW LEVEL SECURITY"))
+    db.execute(text("INSERT INTO alembic_version VALUES ('a_version_of_long_ago')"))
+    db.commit()
+    with pytest.raises(AssertionError, match="alembic upgrade head"):
+        rust_server.release()
+    db.execute(text("UPDATE alembic_version SET version_num = 'a7b9c1d3e568'"))
+    db.commit()
+    assert rust_server.release()[0]["applied"] == 0
+    db.execute(text("DROP TABLE alembic_version"))
+    db.commit()

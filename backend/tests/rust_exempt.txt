@@ -5,3 +5,4 @@ test_study_sync.py::test_one_answer_failing_on_our_side_never_holds_back_the_oth
 test_shadowing_youtube.py::test_at_most_fifty_of_ones_own  test_rust_server.py::test_at_most_fifty_exercises_of_ones_own
 test_speaking.py::test_a_failing_vocabulary_scorer_says_so_instead_of_too_few_words  the scorer has nothing to load, so nothing to fail (core/src/speech/vocabulary.rs)
 test_speaking.py::test_fluency_evidence_lists_each_pause  test_rust_server.py::test_an_answer_is_assessed_from_the_recording_to_the_feedback
+test_mentor_conversations.py::test_messages_from_before_chats_become_each_learners_first_chat  one of Alembic's own migrations, already behind us; Rust starts after them (server/migrations/)

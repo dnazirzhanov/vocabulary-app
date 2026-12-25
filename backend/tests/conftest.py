@@ -77,7 +77,16 @@ def starter_content() -> DeckContent:
 
 @pytest.fixture(scope="session")
 def database(starter_content: DeckContent) -> None:
-    """Fresh schema once per run. Downgrading first also proves every migration reverses."""
+    """Fresh schema once per run. Downgrading first also proves every migration reverses. The Rust
+    server makes its own, as a release does: the suite then proves its migrations and content."""
+    if rust_server.server is not None:
+        with get_engine().begin() as connection:
+            connection.execute(text("DROP SCHEMA public CASCADE"))
+            connection.execute(text("CREATE SCHEMA public"))
+            connection.execute(text("GRANT USAGE ON SCHEMA public TO PUBLIC"))
+            connection.execute(text(SUPABASE_API_ROLES))
+        rust_server.release()
+        return
     config = Config(str(BACKEND / "alembic.ini"))
     with get_engine().begin() as connection:
         connection.execute(text(SUPABASE_API_ROLES))
