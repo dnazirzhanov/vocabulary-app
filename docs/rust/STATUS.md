@@ -23,9 +23,12 @@ still runs Python.** Nothing was merged or deployed.
 | Memory in that test | 136 MB | 21–25 MB |
 | Start | 8 s | 0.3 s |
 
+In CI, the production image is ready 96 ms after it is started and takes 12 MB; it is 274 MB, most of
+it ffmpeg and yt-dlp. CI's verdict: 11 min 8 s before, 4 min 15 s with cold caches now.
+
 ## Not proven yet
-- Real calls to OpenAI, Azure, DeepSeek, YouTube and Web Push from Rust: tests use stand-ins. The
-  shadow doesn't cover these. Try each once by hand after the switch (`cutover.md`, step 3).
+- Real calls to OpenAI, Azure, DeepSeek, Supabase's storage and Web Push from Rust: tests use
+  stand-ins (YouTube's captions were fetched for real). The shadow doesn't cover these. Try each once by hand after the switch (`cutover.md`, step 3).
 - Production's own numbers: these are from a laptop.
 
 ## Next
