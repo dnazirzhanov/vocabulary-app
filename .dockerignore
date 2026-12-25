@@ -6,3 +6,11 @@
 web/dist
 web/screenshots
 web/test-results
+.claude
+.github
+android
+docs
+server/target*
+web/node_modules
+web/dist-*
+backend/.speaking-audio

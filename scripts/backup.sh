@@ -27,7 +27,10 @@ WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
 ORDER BY table_name;
 SELECT 'foreign_keys', '', count(*)::text FROM pg_constraint
 WHERE contype = 'f' AND connamespace = 'public'::regnamespace;
-SELECT 'revision', '', version_num FROM alembic_version;
+-- The Rust server's own list of migrations once it has one, else the Python app's.
+SELECT CASE WHEN to_regclass('public.schema_migrations') IS NULL
+  THEN 'SELECT ''revision'', '''', version_num FROM alembic_version'
+  ELSE 'SELECT ''revision'', '''', max(number) FROM schema_migrations' END \gexec
 SQL
 
 # The app's tables: restorable into any Postgres (no owners or grants from the provider).

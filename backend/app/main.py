@@ -33,6 +33,7 @@ from app.core.config import Settings, get_settings
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging, log_requests
 from app.core.overload import limit_in_flight
+from app.core.shadow import Shadow
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -47,6 +48,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.middleware("http")(limit_in_flight(settings.max_requests_in_flight))
     app.middleware("http")(log_requests)
+    if settings.shadow_url:
+        app.add_middleware(Shadow, url=settings.shadow_url)
     # JSON and the app's code shrink to a fifth or less; audio and fonts are left as they are.
     # Level 5: most of the saving for much less of the server's CPU than the default 9.
     app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)

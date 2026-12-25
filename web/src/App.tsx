@@ -1,7 +1,7 @@
 import type { AuthChangeEvent, Session as AuthSession } from '@supabase/supabase-js';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { bindAccount, closeLocal, localForgetter, openLocal, withSnapshot } from './local/session.ts';
-import { saveSnapshot } from './local/db.ts';
+import { readSnapshot, saveSnapshot } from './local/db.ts';
 import { syncNow } from './local/sync.ts';
 import { setOffline } from './local/online.ts';
 import { AuthScreen, NewPasswordScreen } from './auth/AuthScreen.tsx';
@@ -21,7 +21,7 @@ import { LessonScreen } from './lesson/LessonScreen.tsx';
 import { NavShell, type NavTab } from './nav/NavShell.tsx';
 import { reloadIfNewer, takePendingTab } from './lib/freshness.ts';
 import { api, ApiError, describeError } from './lib/api.ts';
-import { authMode, supabase } from './lib/auth.ts';
+import { authMode, storedSignIn, supabase } from './lib/auth.ts';
 import { forgetRunningTest, runningTest } from './lib/groupTests.ts';
 import { forgetDevice } from './lib/push.ts';
 import type { Deck, Me, Session, Summary, TestAttempt } from './lib/types.ts';
@@ -200,20 +200,33 @@ type Account =
   // device's kept data before the server answers.
   | { status: 'signedIn'; email: string | null; subject: string };
 
-/** Development builds have no sign-in; production builds wait for a Supabase session. */
+/** Development builds have no sign-in; production builds open with the one this device keeps. */
+function firstAccount(): Account {
+  if (authMode === 'dev') return { status: 'signedIn', email: null, subject: 'dev' };
+  const stored = storedSignIn();
+  return stored ? { status: 'signedIn', ...stored } : { status: 'loading' };
+}
+
 function useAccount() {
-  const [account, setAccount] = useState<Account>(
-    authMode === 'dev' ? { status: 'signedIn', email: null, subject: 'dev' } : { status: 'loading' },
-  );
+  const [account, setAccount] = useState<Account>(firstAccount);
   useEffect(() => {
     if (!supabase) return;
     const apply = (event: AuthChangeEvent | null, session: AuthSession | null) =>
       setAccount((current) => {
-        if (!session) return { status: 'signedOut' };
+        if (!session) {
+          // No connection to renew the token with: still signed in, on what this device kept.
+          const stored = event === 'SIGNED_OUT' ? null : storedSignIn();
+          if (!stored) return { status: 'signedOut' };
+          return current.status === 'loading' ? { status: 'signedIn', ...stored } : current;
+        }
         const email = session.user.email ?? null;
         if (event === 'PASSWORD_RECOVERY') return { status: 'newPassword', email, subject: session.user.id };
         // Token refreshes and returning to the tab must not skip the new password.
-        return current.status === 'newPassword' ? current : { status: 'signedIn', email, subject: session.user.id };
+        if (current.status === 'newPassword') return current;
+        // The same learner: nothing to draw again.
+        if (current.status === 'signedIn' && current.subject === session.user.id && current.email === email)
+          return current;
+        return { status: 'signedIn', email, subject: session.user.id };
       });
     void supabase.auth.getSession().then(({ data }) => apply(null, data.session));
     const { data } = supabase.auth.onAuthStateChange(apply);
@@ -275,6 +288,7 @@ async function loadProfile(subject: string): Promise<Profile | null> {
     // choice of language and undo it.
     if (me.value.ui_language === null) {
       const saved = await api.updateMe({ ui_language: uiLanguage }).catch(() => null);
+      if (saved && db) await saveSnapshot(db, 'me', saved).catch(() => null);
       return { me: saved ?? me.value, decks: decks.value };
     }
     if (me.value.ui_language !== uiLanguage && switchLanguage(me.value.ui_language)) return null;
@@ -282,16 +296,39 @@ async function loadProfile(subject: string): Promise<Profile | null> {
   return { me: me.value, decks: decks.value };
 }
 
-/** The learner's settings and the decks, which decide whether the first-run screens come first. */
+/**
+ * The same as this device last had them, or null if it can't open the app with them: never kept, or
+ * the first-run screens or a page in another language come first.
+ */
+async function keptProfile(subject: string): Promise<Profile | null> {
+  const db = await openLocal(subject);
+  if (!db) return null;
+  const [me, decks] = await Promise.all([readSnapshot<Me>(db, 'me'), readSnapshot<Deck[]>(db, 'courseDecks')]);
+  if (!me || !decks || !me.value.onboarded || me.value.name === null) return null;
+  return me.value.ui_language === uiLanguage ? { me: me.value, decks: decks.value } : null;
+}
+
+/**
+ * The learner's settings and the decks, which decide whether the first-run screens come first. The
+ * app opens with the kept ones at once; the server's take their place when they come.
+ */
 function useProfile(subject: string) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(
     () =>
-      loadProfile(subject).then(
-        (loaded) => loaded && setProfile(loaded),
-        (caught: unknown) => setError(describeError(caught)),
-      ),
+      keptProfile(subject)
+        .catch(() => null)
+        .then((kept) => {
+          if (kept) setProfile((shown) => shown ?? kept);
+          return loadProfile(subject).then(
+            // Not over what the learner changed while it was on its way.
+            (loaded) => loaded && setProfile((shown) => (shown === null || shown === kept ? loaded : shown)),
+            (caught: unknown) => {
+              if (!kept) setError(describeError(caught));
+            },
+          );
+        }),
     [subject],
   );
   useEffect(() => {

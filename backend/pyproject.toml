@@ -51,6 +51,7 @@ known-third-party = ["alembic"]
 "alembic/versions/*" = ["E501"]
 "loadtest/*" = ["S311", "S603", "S607", "E501"] # a local tool: seeded data, runs ps and uvicorn
 "tests/*" = ["S311"] # seeded random is how tests make option order reproducible
+"tests/conftest.py" = ["E402"] # the environment is set before anything is imported
 
 [tool.mypy]
 strict = true
@@ -67,6 +68,7 @@ testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-q"
 log_level = "WARNING"
+markers = ["rust_server: asked only of the Rust server (RUST_SERVER is set)"]
 
 [dependency-groups]
 dev = [

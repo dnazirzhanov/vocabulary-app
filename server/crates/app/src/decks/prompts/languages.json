@@ -1,0 +1,82 @@
+{
+  "ru": {
+    "name": "Russian",
+    "script": "Write every translation in Russian.",
+    "draft": [
+      "проводить, выполнять",
+      "Они провели эксперимент."
+    ],
+    "topic": [
+      "посадочный талон",
+      "Пожалуйста, покажите посадочный талон у выхода."
+    ],
+    "fill": [
+      "неохотный, нерасположенный",
+      "Ему не хотелось выступать перед классом."
+    ]
+  },
+  "uz": {
+    "name": "Uzbek",
+    "script": "Write every translation in Uzbek in the Latin script (o‘, g‘), never in Russian or in Cyrillic.",
+    "draft": [
+      "amalga oshirmoq, bajarmoq",
+      "Ular tajribani o‘tkazdilar."
+    ],
+    "topic": [
+      "bortga chiqish taloni",
+      "Iltimos, darvoza oldida talonni ko‘rsating."
+    ],
+    "fill": [
+      "istamaydigan, ikkilanuvchi",
+      "U sinf oldida gapirishni istamadi."
+    ]
+  },
+  "kk": {
+    "name": "Kazakh",
+    "script": "Write every translation in Kazakh in the Cyrillic script, never in Russian.",
+    "draft": [
+      "жүргізу, орындау",
+      "Олар тәжірибе жүргізді."
+    ],
+    "topic": [
+      "отырғызу талоны",
+      "Қақпа алдында отырғызу талонын көрсетіңіз."
+    ],
+    "fill": [
+      "құлықсыз, еріксіз",
+      "Ол сынып алдында сөйлегісі келмеді."
+    ]
+  },
+  "ky": {
+    "name": "Kyrgyz",
+    "script": "Write every translation in Kyrgyz in the Cyrillic script, never in Russian.",
+    "draft": [
+      "жүргүзүү, аткаруу",
+      "Алар тажрыйба жүргүзүштү."
+    ],
+    "topic": [
+      "отургузуу талону",
+      "Дарбазанын алдында талонуңузду көрсөтүңүз."
+    ],
+    "fill": [
+      "каалабаган, дилгирсиз",
+      "Ал класстын алдында сүйлөгүсү келген жок."
+    ]
+  },
+  "tg": {
+    "name": "Tajik",
+    "script": "Write every translation in Tajik in the Cyrillic script, never in Russian or Persian.",
+    "draft": [
+      "иҷро кардан, гузарондан",
+      "Онҳо озмоишро гузарониданд."
+    ],
+    "topic": [
+      "талони савор шудан",
+      "Лутфан, дар назди дарвоза талонро нишон диҳед."
+    ],
+    "fill": [
+      "бемайл, норозӣ",
+      "Ӯ намехост дар назди синф сухан гӯяд."
+    ]
+  }
+}

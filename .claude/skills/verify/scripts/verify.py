@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Every check except the browser tests, side by side: lint, format, types, web unit tests, and the
-whole backend suite in groups, each on its own local database. Exit code 0 only if all passed and
-the groups together ran every test there is.
+whole backend suite in groups, each on its own local database: once asked of the Python app and once
+of the Rust server. Exit code 0 only if all passed and the groups together ran every test there is.
 
     python3 .claude/skills/verify/scripts/verify.py            # everything
     python3 .claude/skills/verify/scripts/verify.py --quick    # without the backend suite
@@ -20,7 +20,8 @@ from pathlib import Path
 ROOT = Path(
     subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip()
 )
-BACKEND, WEB = ROOT / "backend", ROOT / "web"
+BACKEND, WEB, SERVER = ROOT / "backend", ROOT / "web", ROOT / "server"
+BINARY = SERVER / "target/debug/slovar"
 GROUPS = 4  # the backend suite's parts
 AT_ONCE = max(2, (os.cpu_count() or 4) - 2)  # leaves the computer usable
 LIMIT_S = 600  # a part still running after this has hung
@@ -56,6 +57,9 @@ def groups() -> list[list[str]]:
 
 
 def main() -> int:
+    if sys.argv[1:2] == ["--files"]:  # for CI: the files of one part, "2" of the parts
+        print(" ".join(groups()[int(sys.argv[2]) - 1]))
+        return 0
     lock = open(Path(tempfile.gettempdir()) / "vocab-verify.lock", "w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -71,16 +75,25 @@ def main() -> int:
         ("prettier", ["npm", "run", "-s", "format:check"], WEB, None),
         ("tsc", ["npm", "run", "-s", "typecheck"], WEB, None),
         ("web unit", ["npm", "test"], WEB, None),
+        ("rustfmt", ["cargo", "fmt", "--check"], SERVER, None),
+        # One after the other: cargo lets only one build at a time.
+        ("rust", ["sh", "-c", "cargo clippy -q --all-targets -- -D warnings && cargo test -q"], SERVER, None),
     ]
     if "--quick" not in sys.argv:
-        for i, files in enumerate(groups(), 1):
-            name = f"vocab_test_part{i}"
-            exists = subprocess.run(["psql", "-qtAc", "select 1", name], capture_output=True)
-            if exists.returncode:
-                subprocess.run(["createdb", name], check=True)
-            env = {"TEST_DATABASE_URL": f"postgresql+psycopg://localhost/{name}"}
-            cmd = [*PYTEST, "-q", "-o", "faulthandler_timeout=120", *files]
-            jobs.insert(i - 1, (f"backend {i}/{GROUPS}", cmd, BACKEND, env))
+        built = run("rust build", ["cargo", "build", "-q"], SERVER)
+        if built[1]:
+            print(built[2][-6000:])
+            return 1
+        servers = {"backend": ("part", {}), "rust-server": ("rust", {"RUST_SERVER": str(BINARY)})}
+        for kind, (suffix, extra) in servers.items():
+            for i, files in enumerate(groups(), 1):
+                name = f"vocab_test_{suffix}{i}"
+                exists = subprocess.run(["psql", "-qtAc", "select 1", name], capture_output=True)
+                if exists.returncode:
+                    subprocess.run(["createdb", name], check=True)
+                env = {"TEST_DATABASE_URL": f"postgresql+psycopg://localhost/{name}"} | extra
+                cmd = [*PYTEST, "-q", "-o", "faulthandler_timeout=120", *files]
+                jobs.insert(0, (f"{kind} {i}/{GROUPS}", cmd, BACKEND, env))
 
     start = time.monotonic()
     with ThreadPoolExecutor(AT_ONCE) as pool:
@@ -90,16 +103,19 @@ def main() -> int:
         print(f"\n===== {name}\n{out[-6000:]}")
 
     if "--quick" not in sys.argv:
-        ran = sum(
-            int(n)
-            for name, _, out in results if name.startswith("backend")
-            for n in re.findall(r"(\d+) (?:passed|failed|skipped|xfailed|errors?)\b", out.splitlines()[-1])
-        )
+        ran = {
+            kind: sum(
+                int(n)
+                for name, _, out in results if name.startswith(kind)
+                for n in re.findall(r"(\d+) (?:passed|failed|skipped|xfailed|errors?)\b", out.splitlines()[-1])
+            )
+            for kind in servers
+        }
         listed = subprocess.run([*PYTEST, "--collect-only", "-q"], cwd=BACKEND, text=True, capture_output=True)
         found = re.search(r"(\d+) tests? collected", listed.stdout)
         total = int(found[1]) if found else -1
-        print(f"\nbackend tests: {ran} ran of {total}")
-        if ran != total:
+        print("\n" + ", ".join(f"{kind} tests: {n} ran of {total}" for kind, n in ran.items()))
+        if set(ran.values()) != {total}:
             failed.append(("count", 1, ""))
     print(f"{'FAILED' if failed else 'ALL PASSED'} in {time.monotonic() - start:.0f} s")
     return 1 if failed else 0

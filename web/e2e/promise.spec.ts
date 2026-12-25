@@ -37,7 +37,11 @@ test('a learner changes the promise, which starts tomorrow once a lesson is done
   await dialog.getByRole('button', { name: 'Сохранить' }).click();
   await expect(dialog.getByRole('status')).toHaveText('Сохранено: каждый день');
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('list', { name: /Обещание: Пн–Пт/ })).toBeVisible();
+  const { promise } = (await (await page.request.get('/api/me')).json()) as { promise: object };
+  expect(promise).toMatchObject({
+    weekdays: [0, 1, 2, 3, 4],
+    pending: { effective_from: '2026-11-03', weekdays: [0, 1, 2, 3, 4, 5, 6] },
+  });
   await learner.travelTo(TUESDAY);
   await page.reload();
   await button(page, 'Прогресс').click();

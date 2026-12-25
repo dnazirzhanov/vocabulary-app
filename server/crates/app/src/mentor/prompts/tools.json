@@ -1,0 +1,580 @@
+[
+ {
+  "type": "function",
+  "function": {
+   "name": "what_now",
+   "description": "What the learner should do right now: their next task from today's plan if they are free, or when their current schedule block ends. Call it whenever they ask what to do, what next, or seem unsure.",
+   "parameters": {
+    "type": "object",
+    "properties": {}
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "suggest_activity",
+   "description": "Offer one activity with a «Start now» button. kind: vocab or spelling (a deck from today's plan), reading (an article from today's plan), writing or speaking (their sections). Use it when the learner wants a particular kind of practice.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "kind": {
+      "type": "string",
+      "enum": [
+       "vocab",
+       "spelling",
+       "reading",
+       "writing",
+       "speaking"
+      ]
+     },
+     "why": {
+      "type": "string",
+      "description": "One short reason, learner's language"
+     }
+    },
+    "required": [
+     "kind"
+    ]
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "get_week_plan",
+   "description": "The learner's goal, whether it is on track, this week's targets with progress, and their promised study time.",
+   "parameters": {
+    "type": "object",
+    "properties": {}
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "propose_goal",
+   "description": "Show a goal for the learner to confirm, with an honest check of whether their time reaches it. Does not save it. Ask for what is missing first (what for, target, by when) unless they already said.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "kind": {
+      "type": "string",
+      "enum": [
+       "ielts",
+       "conversation",
+       "travel",
+       "business",
+       "academic",
+       "general"
+      ]
+     },
+     "target": {
+      "type": "string",
+      "description": "A CEFR level like B2, or an IELTS band like 6.5"
+     },
+     "deadline": {
+      "type": "string",
+      "description": "YYYY-MM-DD"
+     },
+     "why": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind"
+    ]
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "set_schedule",
+   "description": "Save the learner's usual week to their calendar at once, whenever they say what it is or how it changed (school, work, sport, chores, sleep, rest...). Saying a block again with its same title replaces it on those days where the times overlap, so to change a block reuse its title (get_calendar shows them). Times past midnight are fine (sleep 23:00-07:00). remove takes a block off, on some days or all. The learner sees what changed, with Undo.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "add": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "title": {
+         "type": "string",
+         "description": "learner's language"
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "school",
+          "work",
+          "sport",
+          "chore",
+          "personal",
+          "rest",
+          "play",
+          "sleep",
+          "other"
+         ]
+        },
+        "weekdays": {
+         "type": "array",
+         "items": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6
+         },
+         "description": "0 = Monday … 6 = Sunday"
+        },
+        "start": {
+         "type": "string",
+         "description": "HH:MM"
+        },
+        "end": {
+         "type": "string",
+         "description": "HH:MM"
+        }
+       },
+       "required": [
+        "title",
+        "kind",
+        "weekdays",
+        "start",
+        "end"
+       ]
+      }
+     },
+     "remove": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "title": {
+         "type": "string"
+        },
+        "weekdays": {
+         "type": "array",
+         "items": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6
+         },
+         "description": "empty: every day"
+        }
+       },
+       "required": [
+        "title"
+       ]
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "change_day",
+   "description": "Change one date in the calendar at once: skip_day when a usual block isn't happening ('no school tomorrow'; title = which block, empty = all of them), one_off for something extra on that date ('a concert on Saturday 15-18'). The learner sees it with Undo.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "kind": {
+      "type": "string",
+      "enum": [
+       "skip_day",
+       "one_off"
+      ]
+     },
+     "date": {
+      "type": "string",
+      "description": "YYYY-MM-DD, today or tomorrow"
+     },
+     "title": {
+      "type": "string"
+     },
+     "block_kind": {
+      "type": "string",
+      "enum": [
+       "school",
+       "work",
+       "sport",
+       "chore",
+       "personal",
+       "rest",
+       "play",
+       "sleep",
+       "other"
+      ]
+     },
+     "start": {
+      "type": "string",
+      "description": "HH:MM, one_off only"
+     },
+     "end": {
+      "type": "string",
+      "description": "HH:MM, one_off only"
+     }
+    },
+    "required": [
+     "kind",
+     "date"
+    ]
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "propose_study_times",
+   "description": "Find 2–3 good times to study, free on the chosen days and near when the learner already studies, for them to pick and promise.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "minutes": {
+      "type": "integer",
+      "minimum": 5,
+      "maximum": 120
+     },
+     "weekdays": {
+      "type": "array",
+      "items": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 6
+      }
+     },
+     "preference": {
+      "type": "string",
+      "enum": [
+       "morning",
+       "day",
+       "evening"
+      ]
+     }
+    },
+    "required": [
+     "minutes"
+    ]
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "propose_exception",
+   "description": "Days off from studying (illness, a trip, until a date): shows a pause to confirm, so no promised day counts as missed. Saved only on the tap.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "kind": {
+      "type": "string",
+      "enum": [
+       "pause"
+      ]
+     },
+     "date": {
+      "type": "string",
+      "description": "YYYY-MM-DD; the first day"
+     },
+     "until": {
+      "type": "string",
+      "description": "YYYY-MM-DD; the last day"
+     }
+    },
+    "required": [
+     "kind",
+     "date"
+    ]
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "offer_replies",
+   "description": "End an answer with 2–4 short replies the learner might tap instead of typing, in their language (e.g. 'Starting now', 'Later', 'Not today'). Call it last.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "replies": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "minItems": 1,
+      "maxItems": 4
+     }
+    },
+    "required": [
+     "replies"
+    ]
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "remember",
+   "description": "Offer to remember one lasting fact about the learner (why they learn, likes, dislikes, a limit on their time, when they have energy, their own word for something). Shows a chip; saved only if they tap it.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "kind": {
+      "type": "string",
+      "enum": [
+       "why",
+       "likes",
+       "dislikes",
+       "constraint",
+       "energy",
+       "word",
+       "other"
+      ]
+     },
+     "text": {
+      "type": "string",
+      "description": "One short fact, their language"
+     }
+    },
+    "required": [
+     "kind",
+     "text"
+    ]
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "recall",
+   "description": "Look up what the learner told you before, what happened with their plan, and earlier chats, by a few words.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "query"
+    ]
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "show",
+   "description": "Put one interactive component on screen (the app fills in every fact): day = a day (today unless date is given) on a timeline with its blocks and the study time, whenever they ask about their schedule, calendar or day; words = a warm-up of words due for review; day_check = ask what kind of day today is (ordinary, light, day off, exam, sick); choice = one question with 2-4 short answers the learner taps instead of typing; celebrate = their real milestones, when they did well.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "component": {
+      "type": "string",
+      "enum": [
+       "day",
+       "words",
+       "day_check",
+       "choice",
+       "celebrate"
+      ]
+     },
+     "date": {
+      "type": "string",
+      "description": "day only: YYYY-MM-DD or tomorrow"
+     },
+     "question": {
+      "type": "string",
+      "description": "choice only"
+     },
+     "options": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "choice only: 2-4 answers, a few words each"
+     }
+    },
+    "required": [
+     "component"
+    ]
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "get_stats",
+   "description": "The learner's statistics: words in progress, learned and mastered, this and last week's new words, lessons and reviews, retention and accuracy (vocabulary, spelling, reading), decks with words due, struggling words, reading library, how long and how regularly they study.",
+   "parameters": {
+    "type": "object",
+    "properties": {}
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "get_practice",
+   "description": "Each day's practice (lessons, writing, speaking, reading: when, how long, finished or not) between two dates, up to 31 days and 90 days back. Default: the last 7 days.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "from": {
+      "type": "string",
+      "description": "YYYY-MM-DD, or today / yesterday"
+     },
+     "to": {
+      "type": "string",
+      "description": "YYYY-MM-DD, or today / yesterday"
+     }
+    }
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "get_words",
+   "description": "The learner's words by state, with counts: struggling (forgotten after being learned), due for review, recently learned, or new this week.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "state": {
+      "type": "string",
+      "enum": [
+       "struggling",
+       "due",
+       "learned",
+       "new"
+      ]
+     },
+     "limit": {
+      "type": "integer",
+      "description": "1-20 (default 10)"
+     }
+    }
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "get_writing",
+   "description": "Recent essays with their feedback: question, date, IELTS band with the four criteria and the next step for each (older essays: CEFR level and five 1-5 scores), summary.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "limit": {
+      "type": "integer",
+      "description": "how many, 1-5 (default 3)"
+     }
+    }
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "get_speaking",
+   "description": "Recent speaking practice with scores (0-100) and the main corrections.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "limit": {
+      "type": "integer",
+      "description": "how many, 1-5 (default 3)"
+     }
+    }
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "get_reading",
+   "description": "Recent library articles answered: title, level, answers, how many choices were right.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "limit": {
+      "type": "integer",
+      "description": "how many, 1-5 (default 3)"
+     }
+    }
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "get_assignments",
+   "description": "Decks the learner's groups (teachers) gave them: group, deadline, words left, new words for today.",
+   "parameters": {
+    "type": "object",
+    "properties": {}
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "get_calendar",
+   "description": "A date's schedule blocks, its kind of day, any change made for it, and whether it is a promised study day and at what time.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "date": {
+      "type": "string",
+      "description": "YYYY-MM-DD, or today / yesterday"
+     }
+    }
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "get_progress",
+   "description": "Progress over the last week or month: days practised, minutes, lessons, essays, speaking, articles, words learned, reviews, promised days kept.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "period": {
+      "type": "string",
+      "enum": [
+       "week",
+       "month"
+      ]
+     }
+    }
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "propose_reminders",
+   "description": "Propose turning reminders on or off: morning (the day's plan), afternoon (not studied yet), deadline (group decks due), report (the group's day). Shows a card; saved only if the learner taps.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "morning": {
+      "type": "boolean"
+     },
+     "afternoon": {
+      "type": "boolean"
+     },
+     "deadline": {
+      "type": "boolean"
+     },
+     "report": {
+      "type": "boolean"
+     }
+    }
+   }
+  }
+ }
+]

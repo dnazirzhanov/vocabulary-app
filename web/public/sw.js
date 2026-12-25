@@ -41,8 +41,13 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
 
   if (request.mode === 'navigate') {
-    // The newest app when online; without a connection, the one kept at install.
-    event.respondWith(fetch(request).catch(() => caches.match('/', { cacheName: SHELL_CACHE, ignoreVary: true })));
+    const kept = () => caches.match('/', { cacheName: SHELL_CACHE, ignoreVary: true });
+    // The app opens from this device at once (ADR 0103): the browser looks for a newer worker on
+    // every visit, and the page asks for a newer build (freshness.ts) and reloads into it. A reload
+    // therefore goes to the server first, and so does an address that isn't the app's own.
+    const app = url.pathname === '/' || url.pathname.startsWith('/join/');
+    const reload = request.isReloadNavigation || request.cache !== 'default';
+    event.respondWith(app && !reload ? kept().then((page) => page ?? fetch(request)) : fetch(request).catch(kept));
     return;
   }
   if (url.pathname.startsWith('/reading/')) {
