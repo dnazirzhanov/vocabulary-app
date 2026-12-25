@@ -11,15 +11,19 @@ from order and from running things side by side, never from leaving a check out.
 ## The loop
 1. **Before coding, say how you will know it works**: the test, the page or the query that shows it.
 2. **While coding, run only what you touched** (seconds):
-   - backend: `cd backend && uv run pytest -q -o faulthandler_timeout=30 tests/test_<area>.py`
+   - server: `cd server && cargo clippy --all-targets -- -D warnings && cargo test`
+   - its API, or the Python one (leave out `RUST_SERVER`): `cd backend &&
+     RUST_SERVER=$PWD/../server/target/debug/slovar uv run pytest -q -o faulthandler_timeout=30 tests/test_<area>.py`
    - web logic: `cd web && node --test src/<path>.test.ts`
-   - a screen: `python3 .claude/skills/verify/scripts/e2e.py <spec name>`
+   - a screen: `python3 .claude/skills/verify/scripts/e2e.py --rust <spec name>`
 3. **For a bug, see the test fail first** without the fix, then pass with it.
 4. **When the change is complete, run everything once**:
-   - `python3 .claude/skills/verify/scripts/verify.py`: lint, format, types, web unit tests and the
-     whole backend suite in four groups. It fails if any test was left out.
-   - `python3 .claude/skills/verify/scripts/e2e.py`: all browser tests, in two halves,
-     side by side only when the computer has room.
+   - `python3 .claude/skills/verify/scripts/verify.py`: lint, format, types, unit tests of
+     both sides, and the whole backend suite in four groups, asked of both servers. It fails if any
+     test was left out.
+   - `python3 .claude/skills/verify/scripts/e2e.py --rust`: all browser tests against the Rust server
+     (without `--rust`: the Python one), in two halves, side by side only when the computer has room.
+   - A query changed: `compare.py` too (`docs/rust/conformance.md`), every screen for many learners.
    - Run it in the background and do work that changes no code meanwhile: the ADR, the PR's text.
    - Run the two one after the other: together they overload the computer, and tests time out.
 5. **Changed code after that?** Run the affected tests, and `verify.py` again. Repeat all browser

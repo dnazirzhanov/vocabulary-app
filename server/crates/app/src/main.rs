@@ -90,7 +90,12 @@ async fn prepare(app: &App) -> slovar_kit::Result<()> {
 
 async fn serve(app: App) -> std::io::Result<()> {
     let port = app.settings().port;
-    let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
+    // Both kinds of address: Fly's private network, where the shadow is, has only IPv6.
+    let listener = match tokio::net::TcpListener::bind(("::", port)).await {
+        Ok(listener) => listener,
+        Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => return Err(error),
+        Err(_) => tokio::net::TcpListener::bind(("0.0.0.0", port)).await?,
+    };
     log::info("listening", &[("port", listener.local_addr()?.port().into())]);
     let tidying = app.clone();
     tokio::spawn(async move {

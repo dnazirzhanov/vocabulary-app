@@ -97,8 +97,10 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: slovar
-      # The speaking tests convert real recordings.
-      - run: sudo apt-get update -qq && sudo apt-get install -qqy --no-install-recommends ffmpeg
+      # The speaking tests convert real recordings. Not from apt: its mirror once hung for 10 minutes.
+      - run: >
+          sudo ln -s "$(uv run --no-project --with imageio-ffmpeg==0.8.2
+          python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" /usr/local/bin/ffmpeg
       - name: Tests
         working-directory: backend
         run: |
@@ -182,7 +184,8 @@ jobs:
       - name: Prepare
         run: |
           chmod +x slovar
-          ./slovar release
+          # From where the server will run: recordings are kept beside it in tests.
+          (cd backend && ../slovar release)
           cd web && npm ci
       - name: Browser tests
         working-directory: web
@@ -211,9 +214,12 @@ jobs:
         with:
           name: slovar
       - run: |
-          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-          sudo apt-get install -qqy postgresql-client-17
-          export PATH="/usr/lib/postgresql/17/bin:$PATH"
+          # Postgres 17's own tools (the runner's are older), from the image the service runs.
+          mkdir /tmp/bin && export PATH="/tmp/bin:$PATH"
+          for tool in psql pg_dump pg_restore; do
+            printf '#!/bin/sh\nexec docker run --rm -i --network host -v /tmp:/tmp postgres:17 %s "$@"\n' $tool > /tmp/bin/$tool
+          done
+          chmod +x /tmp/bin/*
           chmod +x slovar && ./slovar release
           scripts/test-db-url.sh
           scripts/backup.sh "$DATABASE_URL" /tmp/backup

@@ -3,7 +3,8 @@
 #   server/tools/smoke.sh <image> <database url>
 set -euo pipefail
 image="$1" database="$2"
-settings=(--network host -e DATABASE_URL="$database" -e PORT=8017
+# Without Supabase, recordings are kept in the working folder.
+settings=(--network host -w /tmp -e DATABASE_URL="$database" -e PORT=8017
   -e AUTH_ISSUER=https://example.supabase.co/auth/v1 -e SUPABASE_SECRET_KEY=ci-placeholder)
 
 say() { printf '%-46s %s\n' "$1" "$2"; }

@@ -14,6 +14,7 @@ import { addDays, localToday, weekday } from './dates.ts';
 import { dayLabel } from './DatePicker.tsx';
 import { QuickAdd } from './QuickAdd.tsx';
 import { Serial } from './queue.ts';
+import { useLocalVersion } from '../local/sync.ts';
 import { loadStudyDay, type StudyItem } from './studyToday.ts';
 import { ahead, byTime, dayView, inbox, keyOf, openCount, upcoming, type DayView } from './sections.ts';
 import { TaskRow } from './TaskRow.tsx';
@@ -76,23 +77,31 @@ export default function PlannerScreen({ onOpenDeck, onStartStudy, onOpenLink }: 
       },
       () => live && setProblem(t.planLoadError),
     );
-    loadStudyDay().then(
-      ({ items: got, fresh }) => {
-        if (!live) return;
-        setStudyItems(got);
-        // A deck finished since the last look: its tick is celebrated on the way back (ADR 0089).
-        if (fresh.length > 0) {
-          setBurst(fresh[0]);
-          playTaskDone();
-          window.setTimeout(() => live && setBurst(null), 900);
-        }
-      },
-      () => live && setStudyItems([]),
-    );
     return () => {
       live = false;
     };
   }, []);
+  // Again when this device's decks change: a deck deleted a moment ago is still on the server's list
+  // until the deletion is sent.
+  const localVersion = useLocalVersion();
+  useEffect(() => {
+    let latest = true;
+    loadStudyDay().then(
+      ({ items: got, fresh }) => {
+        if (latest) setStudyItems(got);
+        // A deck finished since the last look: its tick is celebrated on the way back (ADR 0089).
+        if (fresh.length > 0) {
+          setBurst(fresh[0]);
+          playTaskDone();
+          window.setTimeout(() => setBurst(null), 900);
+        }
+      },
+      () => latest && setStudyItems((shown) => shown ?? []),
+    );
+    return () => {
+      latest = false;
+    };
+  }, [localVersion]);
   useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => setToast(null), 4000);
