@@ -12,13 +12,18 @@ import argparse
 import json
 import statistics
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "backend/app/core"))
+from same import differences  # noqa: E402
 
 SCREENS = """/api/me /api/me/wording-reports /api/decks /api/decks/mine /api/decks/library /api/progress
 /api/progress/decks /api/sessions/active /api/groups /api/tasks /api/readings /api/reading-assignments
@@ -45,40 +50,6 @@ def ask(base: str, path: str, subject: str, now: str) -> tuple[int, Any, float]:
         return status, json.loads(body), took
     except ValueError:
         return status, body.decode(errors="replace"), took
-
-
-def moment(value: str) -> datetime | None:
-    try:
-        return datetime.fromisoformat(value) if len(value) > 18 else None
-    except ValueError:
-        return None
-
-
-def differences(one: Any, two: Any, at: str = "") -> list[tuple[str, Any, Any]]:
-    """Where two answers differ. The same moment written two ways is the same."""
-    if isinstance(one, dict) and isinstance(two, dict):
-        missing = object()
-        found = []
-        for key in sorted(one.keys() | two.keys()):
-            a, b = one.get(key, missing), two.get(key, missing)
-            if a is missing or b is missing:
-                found.append((f"{at}.{key} (only in one)", None, None))
-            else:
-                found += differences(a, b, f"{at}.{key}")
-        return found
-    if isinstance(one, list) and isinstance(two, list):
-        if len(one) != len(two):
-            return [(f"{at}[] length", len(one), len(two))]
-        return [d for a, b in zip(one, two, strict=True) for d in differences(a, b, f"{at}[]")]
-    if one == two and type(one) is type(two):
-        return []
-    if isinstance(one, str) and isinstance(two, str):
-        a, b = moment(one), moment(two)
-        if a and b and a == b:
-            return []
-    if isinstance(one, int | float) and isinstance(two, int | float) and one == two:
-        return []
-    return [(at or ".", one, two)]
 
 
 def database_cpu(name: str) -> float:

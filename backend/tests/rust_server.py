@@ -22,7 +22,8 @@ import tempfile
 import threading
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -464,6 +465,19 @@ class RustServer:
 
 
 server = RustServer(BINARY) if BINARY else None
+
+
+@contextmanager
+def another(**settings: str) -> Iterator[httpx2.Client]:
+    """A server of its own, for what is decided when it starts."""
+    env = os.environ | settings | {"PORT": "0"}
+    with subprocess.Popen([str(BINARY)], env=env, stdout=subprocess.PIPE, text=True) as process:  # noqa: S603
+        try:
+            assert process.stdout is not None
+            port = json.loads(process.stdout.readline())["port"]
+            yield httpx2.Client(base_url=f"http://localhost:{port}")
+        finally:
+            process.terminate()
 
 
 def release(**env_: str) -> list[Any]:

@@ -1,11 +1,10 @@
 //! What the whole process shares.
 
 use crate::auth::Keys;
-use crate::db::{self, Db, Usage};
+use crate::db::{self, Db, Pool, Usage};
 use crate::error::Result;
 use crate::limits::Limits;
 use crate::settings::{Environment, Settings};
-use deadpool_postgres::Pool;
 use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
@@ -34,7 +33,7 @@ impl std::ops::Deref for App {
 
 impl App {
     pub fn new(settings: Settings) -> Result<Self> {
-        let pool = db::pool(&settings.database_url, settings.database_connections)?;
+        let pool = db::pool(&settings.database_url, settings.database_connections, settings.shadow)?;
         let web = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(120))

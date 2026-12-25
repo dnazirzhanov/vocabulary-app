@@ -2,7 +2,7 @@
 
 use crate::cx;
 use crate::db::Usage;
-use crate::error::busy;
+use crate::error::{Error, busy};
 use crate::log;
 use crate::state::App;
 use crate::wire::At;
@@ -52,6 +52,8 @@ pub async fn around(State(app): State<App>, mut request: Request, next: Next) ->
     let preflight = method == Method::OPTIONS && request.headers().contains_key("access-control-request-method");
     let mut response = if preflight {
         StatusCode::OK.into_response()
+    } else if settings.shadow && counted && method != Method::GET {
+        Error::new(403, "shadow", "This server only looks").into_response()
     } else if counted {
         let guard = app.in_flight.fetch_add(1, Relaxed);
         let _under_way = InFlight(app.clone());

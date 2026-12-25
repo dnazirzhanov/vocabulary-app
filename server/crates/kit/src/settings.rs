@@ -84,6 +84,8 @@ settings! {
     /// Connections kept to the database; each serves many requests a second.
     database_connections: usize = 8,
     port: u16 = 8000,
+    /// Answers copies of real requests and changes nothing (docs/rust/cutover.md).
+    shadow: bool = false,
     /// Where requests not answered in Rust yet go: the Python app (docs/rust/cutover.md).
     legacy_url: Option<String> = None,
     /// The token issuer, e.g. `https://<project>.supabase.co/auth/v1`.

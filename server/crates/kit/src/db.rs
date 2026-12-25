@@ -3,7 +3,7 @@
 //! on one [`Db`]) and share one trip. `trips` counts them, and tests hold each screen to a number.
 
 use crate::error::{Error, Result};
-use deadpool_postgres::{Manager, ManagerConfig, Object, Pool, RecyclingMethod, Runtime};
+use deadpool_postgres::{Manager, ManagerConfig, Object, RecyclingMethod, Runtime};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
@@ -93,6 +93,7 @@ pub struct Usage {
 pub struct Db {
     /// Always there until dropped, but for [`Db::let_go`].
     conn: Option<Object>,
+    pretend: bool,
     usage: Arc<Usage>,
     /// What was asked for and goes with the next query, so it costs no trip of its own.
     begin: AtomicBool,
@@ -102,32 +103,43 @@ pub struct Db {
     in_transaction: AtomicBool,
 }
 
-pub fn pool(url: &str, connections: usize) -> Result<Pool> {
+/// The process's connections.
+pub struct Pool {
+    connections: deadpool_postgres::Pool,
+    /// Whatever is asked of them is undone (`SHADOW`).
+    pretend: bool,
+}
+
+pub fn pool(url: &str, connections: usize, pretend: bool) -> Result<Pool> {
     let mut config: tokio_postgres::Config = url.parse()?;
     // Dates and hours in SQL must not depend on the database server's own zone.
     // Compiling a query (JIT) takes longer than any of ours takes to run.
     config.options("-c timezone=UTC -c jit=off -c plan_cache_mode=force_generic_plan");
     config.connect_timeout(Duration::from_secs(5)).keepalives_idle(Duration::from_secs(60));
     let manager = Manager::from_config(config, tls(), ManagerConfig { recycling_method: RecyclingMethod::Fast });
-    let builder = Pool::builder(manager).max_size(connections).runtime(Runtime::Tokio1);
+    let builder = deadpool_postgres::Pool::builder(manager).max_size(connections).runtime(Runtime::Tokio1);
     // The one used last is asked next: it has the plans of our queries, others would make them anew.
     let builder = builder.queue_mode(deadpool_postgres::QueueMode::Lifo);
     // Waiting longer than this helps nobody: refuse, and the app asks again.
     let waits = builder.wait_timeout(Some(Duration::from_secs(5))).create_timeout(Some(Duration::from_secs(8)));
-    waits.build().map_err(Error::internal)
+    Ok(Pool { connections: waits.build().map_err(Error::internal)?, pretend })
 }
 
 impl Db {
     pub async fn open(pool: &Pool, usage: Arc<Usage>) -> Result<Self> {
-        let conn = Some(pool.get().await?);
-        Ok(Self {
-            conn,
+        let db = Self {
+            conn: Some(pool.connections.get().await?),
+            pretend: pool.pretend,
             usage,
             begin: AtomicBool::new(false),
             savepoint: AtomicBool::new(false),
             saved: AtomicBool::new(false),
             in_transaction: AtomicBool::new(false),
-        })
+        };
+        if db.pretend {
+            db.begin();
+        }
+        Ok(db)
     }
 
     fn conn(&self) -> &Object {
@@ -136,12 +148,17 @@ impl Db {
 
     /// Gives the connection back while the request waits for something slow; nothing may be open.
     pub fn let_go(&mut self) {
+        if self.pretend {
+            return; // what was done so far would be gone
+        }
         debug_assert!(!self.in_transaction.load(Relaxed));
         self.conn = None;
     }
 
     pub async fn take_again(&mut self, pool: &Pool) -> Result<()> {
-        self.conn = Some(pool.get().await?);
+        if self.conn.is_none() {
+            self.conn = Some(pool.connections.get().await?);
+        }
         Ok(())
     }
 
@@ -217,6 +234,9 @@ impl Db {
     }
 
     async fn end(&self, how: &str) -> Result<()> {
+        if self.pretend {
+            return Ok(()); // undone when dropped
+        }
         let never_began = self.begin.swap(false, Relaxed);
         self.savepoint.store(false, Relaxed);
         self.saved.store(false, Relaxed);

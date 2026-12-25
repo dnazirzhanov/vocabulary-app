@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     allowed_origins: str = ""
     # Built web app (web/dist) to serve from the API in production; unset in development.
     web_dist: str | None = None
+    # The Rust server that is asked every question again, to compare (docs/rust/cutover.md).
+    shadow_url: str | None = None
     # Requests worked on at once; more are refused for the web app to retry (ADR 0044). Measured at
     # 0.1 CPU: with 12, too many were turned away at 30 students; without a limit, 60 got nothing.
     max_requests_in_flight: int = 20

@@ -500,3 +500,20 @@ def test_the_mentors_weeks_are_counted_the_same(
     rust = asked.raise_for_status().json()
     assert rust == json.loads(json.dumps(python, default=str))
     assert sum(week["d30"]["eligible"] for week in rust) > 0
+
+
+def test_a_shadow_answers_and_changes_nothing(client: TestClient, db: Session) -> None:
+    """Copies of real requests, on the real database (docs/rust/cutover.md): what a question
+    writes on its way, a new device here, is undone; changes are refused."""
+    words = client.get("/api/decks/a1-a2/words", headers=as_("pavel")).json()
+    kept = "SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM sync_devices)"
+    before = tuple(db.execute(text(kept)).one())
+    db.commit()
+    with rust_server.another(SHADOW="true", AUTH_MODE="dev") as shadow:
+        pack = f"/api/study/pack?device_id={uuid4()}"
+        for path, who in ((pack, "pavel"), ("/api/me", "never-seen-before")):
+            assert shadow.get(path, headers=as_(who)).status_code == 200
+        assert shadow.get("/api/decks/a1-a2/words", headers=as_("pavel")).json() == words
+        refused = shadow.post("/api/decks", json={"title": "x"}, headers=as_("pavel"))
+        assert (refused.status_code, refused.json()["error"]["code"]) == (403, "shadow")
+    assert tuple(db.execute(text(kept)).one()) == before
