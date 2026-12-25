@@ -11,6 +11,8 @@ Two rules: **compile once, test side by side.** `.github/workflows/ci.yml` is th
   a refusal, ffmpeg, yt-dlp, a clean stop (`server/tools/smoke.sh`).
 - `passed` is the one verdict to look at.
 
+Before this shape a verdict took 11 minutes; `docs/rust/STATUS.md` has today's number.
+
 Kept on purpose:
 - Nothing is installed with `apt`: its mirror once hung for ten minutes.
 - No test is retried by itself. One that fails now and then is a finding: the first two were a real
