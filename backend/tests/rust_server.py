@@ -20,7 +20,6 @@ import threading
 import time
 from collections import Counter
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
 import httpx2
@@ -54,7 +53,9 @@ class _Current:
 
 def _values(settings: Settings) -> dict[str, str]:
     def text(value: object) -> str:
-        return "" if value is None else str(value).lower() if isinstance(value, bool) else str(value)
+        return (
+            "" if value is None else str(value).lower() if isinstance(value, bool) else str(value)
+        )
 
     return {k: text(v) for k, v in settings.model_dump().items() if k not in _NOT_SENT}
 
@@ -67,7 +68,7 @@ class RustServer:
         if not os.environ.get("RUST_ONLY"):
             env["LEGACY_URL"] = self._python()
         self.first = _values(get_settings())
-        self.process = subprocess.Popen(
+        self.process = subprocess.Popen(  # noqa: S603
             [binary], env=env | {"PORT": "0"}, stdout=subprocess.PIPE, text=True
         )
         atexit.register(self.process.kill)
@@ -125,9 +126,7 @@ def client_for(running: RustServer) -> Callable[..., httpx2.Client]:
             self.app = app
             running.current.app = app
             sent = {"user-agent": "testclient"} | (headers or {})
-            super().__init__(
-                base_url=running.url, headers=sent, follow_redirects=True, timeout=60
-            )
+            super().__init__(base_url=running.url, headers=sent, follow_redirects=True, timeout=60)
 
         def send(self, request: httpx2.Request, **kwargs: Any) -> httpx2.Response:
             running.current.app = self.app
