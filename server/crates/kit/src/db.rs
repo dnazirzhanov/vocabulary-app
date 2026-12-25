@@ -1,0 +1,217 @@
+//! The database. The server is 7 ms away from it, so what a request costs is its *trips*, not its
+//! queries: queries that don't need each other's answers go together (`tokio::try_join!` on one
+//! [`Db`]) and share one trip. `trips` counts them, and tests hold each screen to a number.
+
+use crate::error::{Error, Result};
+use deadpool_postgres::{Manager, ManagerConfig, Object, Pool, RecyclingMethod, Runtime};
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::time::{Duration, Instant};
+use tokio_postgres::types::ToSql;
+pub use tokio_postgres::Row;
+
+pub type Param<'a> = &'a (dyn ToSql + Sync);
+
+/// What one request asked of the database.
+#[derive(Debug, Default)]
+pub struct Usage {
+    pub queries: AtomicU32,
+    /// Times the request waited for the database: queries sent together are one.
+    pub trips: AtomicU32,
+    pub micros: AtomicU64,
+    waiting: AtomicU32,
+}
+
+/// One connection, for one request. Functions take `&Db`; several queries may be under way.
+pub struct Db {
+    /// Always there until dropped.
+    conn: Option<Object>,
+    usage: Arc<Usage>,
+    /// BEGIN is asked for and goes with the next query, so it costs no trip of its own.
+    begin: AtomicBool,
+    in_transaction: AtomicBool,
+}
+
+pub fn pool(url: &str, connections: usize) -> Result<Pool> {
+    let mut config: tokio_postgres::Config = url.parse()?;
+    // Dates and hours in SQL must not depend on the database server's own zone.
+    config.options("-c timezone=UTC");
+    config.connect_timeout(Duration::from_secs(5)).keepalives_idle(Duration::from_secs(60));
+    let manager = Manager::from_config(config, tls(), ManagerConfig { recycling_method: RecyclingMethod::Fast });
+    let builder = Pool::builder(manager).max_size(connections).runtime(Runtime::Tokio1);
+    // Waiting longer than this helps nobody: refuse, and the app asks again.
+    let waits = builder.wait_timeout(Some(Duration::from_secs(5))).create_timeout(Some(Duration::from_secs(8)));
+    waits.build().map_err(Error::internal)
+}
+
+impl Db {
+    pub async fn open(pool: &Pool, usage: Arc<Usage>) -> Result<Self> {
+        let conn = Some(pool.get().await?);
+        Ok(Self { conn, usage, begin: AtomicBool::new(false), in_transaction: AtomicBool::new(false) })
+    }
+
+    fn conn(&self) -> &Object {
+        // Only `drop` takes it.
+        self.conn.as_ref().unwrap_or_else(|| unreachable!("the connection is kept until drop"))
+    }
+
+    pub async fn rows(&self, sql: &str, params: &[Param<'_>]) -> Result<Vec<Row>> {
+        self.send(async {
+            let statement = self.conn().prepare_cached(sql).await?;
+            self.conn().query(&statement, params).await
+        })
+        .await
+    }
+
+    pub async fn opt(&self, sql: &str, params: &[Param<'_>]) -> Result<Option<Row>> {
+        Ok(self.rows(sql, params).await?.into_iter().next())
+    }
+
+    pub async fn one(&self, sql: &str, params: &[Param<'_>]) -> Result<Row> {
+        self.opt(sql, params).await?.ok_or_else(|| Error::internal(format!("no row for: {sql}")))
+    }
+
+    /// The first column of the first row.
+    pub async fn value<T>(&self, sql: &str, params: &[Param<'_>]) -> Result<T>
+    where
+        T: for<'a> tokio_postgres::types::FromSql<'a>,
+    {
+        Ok(self.one(sql, params).await?.try_get(0)?)
+    }
+
+    /// The first column of every row.
+    pub async fn column<T>(&self, sql: &str, params: &[Param<'_>]) -> Result<Vec<T>>
+    where
+        T: for<'a> tokio_postgres::types::FromSql<'a>,
+    {
+        self.rows(sql, params).await?.iter().map(|row| Ok(row.try_get(0)?)).collect()
+    }
+
+    /// Runs a change; returns how many rows it touched.
+    pub async fn run(&self, sql: &str, params: &[Param<'_>]) -> Result<u64> {
+        self.send(async {
+            let statement = self.conn().prepare_cached(sql).await?;
+            self.conn().execute(&statement, params).await
+        })
+        .await
+    }
+
+    /// From here to [`Db::commit`] is all or nothing: dropped before it, everything is undone.
+    pub fn begin(&self) {
+        if !self.in_transaction.swap(true, Relaxed) {
+            self.begin.store(true, Relaxed);
+        }
+    }
+
+    pub async fn commit(&self) -> Result<()> {
+        self.end("COMMIT").await
+    }
+
+    pub async fn rollback(&self) -> Result<()> {
+        self.end("ROLLBACK").await
+    }
+
+    async fn end(&self, how: &str) -> Result<()> {
+        let never_began = self.begin.swap(false, Relaxed);
+        if self.in_transaction.swap(false, Relaxed) && !never_began {
+            self.send(self.conn().batch_execute(how)).await?;
+        }
+        Ok(())
+    }
+
+    /// A place to come back to when a change is refused, inside a transaction.
+    pub async fn savepoint(&self) -> Result<()> {
+        self.send(self.conn().batch_execute("SAVEPOINT here")).await
+    }
+
+    pub async fn back_to_savepoint(&self) -> Result<()> {
+        self.send(self.conn().batch_execute("ROLLBACK TO SAVEPOINT here")).await
+    }
+
+    async fn send<T>(&self, query: impl Future<Output = Result<T, tokio_postgres::Error>>) -> Result<T> {
+        let started = Instant::now();
+        self.usage.queries.fetch_add(1, Relaxed);
+        if self.usage.waiting.fetch_add(1, Relaxed) == 0 {
+            self.usage.trips.fetch_add(1, Relaxed);
+        }
+        let result = if self.begin.swap(false, Relaxed) {
+            let (began, result) = tokio::join!(self.conn().batch_execute("BEGIN"), query);
+            began.and(result)
+        } else {
+            query.await
+        };
+        if self.usage.waiting.fetch_sub(1, Relaxed) == 1 {
+            self.usage.micros.fetch_add(started.elapsed().as_micros() as u64, Relaxed);
+        }
+        Ok(result?)
+    }
+}
+
+impl Drop for Db {
+    fn drop(&mut self) {
+        // Left in the middle (an error, a caller who went away): undone before anyone else gets
+        // the connection.
+        let open = self.in_transaction.load(Relaxed) && !self.begin.load(Relaxed);
+        if let (true, Some(conn)) = (open, self.conn.take()) {
+            tokio::spawn(async move {
+                if conn.batch_execute("ROLLBACK").await.is_err() {
+                    drop(Object::take(conn));
+                }
+            });
+        }
+    }
+}
+
+/// Encrypted, as the Python app's connection is. Supabase's pooler signs its certificate itself,
+/// so it can't be checked against the public authorities (docs/rust/architecture.md, «Open»).
+fn tls() -> tokio_postgres_rustls::MakeRustlsConnect {
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let config = rustls::ClientConfig::builder_with_provider(provider.clone())
+        .with_safe_default_protocol_versions()
+        .unwrap_or_else(|_| unreachable!("the provider supports TLS 1.2 and 1.3"))
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(AnyCertificate(provider)))
+        .with_no_client_auth();
+    tokio_postgres_rustls::MakeRustlsConnect::new(config)
+}
+
+#[derive(Debug)]
+struct AnyCertificate(Arc<rustls::crypto::CryptoProvider>);
+
+impl ServerCertVerifier for AnyCertificate {
+    fn verify_server_cert(
+        &self,
+        _: &rustls::pki_types::CertificateDer<'_>,
+        _: &[rustls::pki_types::CertificateDer<'_>],
+        _: &rustls::pki_types::ServerName<'_>,
+        _: &[u8],
+        _: rustls::pki_types::UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
+        Ok(ServerCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &rustls::pki_types::CertificateDer<'_>,
+        signature: &rustls::DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        let known = &self.0.signature_verification_algorithms;
+        rustls::crypto::verify_tls12_signature(message, cert, signature, known)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &rustls::pki_types::CertificateDer<'_>,
+        signature: &rustls::DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        let known = &self.0.signature_verification_algorithms;
+        rustls::crypto::verify_tls13_signature(message, cert, signature, known)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        self.0.signature_verification_algorithms.supported_schemes()
+    }
+}

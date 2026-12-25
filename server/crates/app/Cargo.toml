@@ -1,0 +1,15 @@
+[package]
+name = "slovar"
+description = "The server and the worker: one program."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+slovar-core.workspace = true
+slovar-kit.workspace = true
+axum.workspace = true
+
+[lints]
+workspace = true

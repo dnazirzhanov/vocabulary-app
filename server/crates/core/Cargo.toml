@@ -1,0 +1,19 @@
+[package]
+name = "slovar-core"
+description = "The study rules: pure functions, no database, no HTTP, no clock of their own."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+jiff.workspace = true
+rand.workspace = true
+serde.workspace = true
+unicode-normalization.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true
