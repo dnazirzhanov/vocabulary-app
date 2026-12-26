@@ -195,3 +195,46 @@ def test_a_text_can_be_filed_under_one_of_the_librarys_topics(client: TestClient
         "/api/readings", json={"title": "X", "text": TEXT, "topic": "cooking"}, headers=as_("anna")
     )
     assert unknown.status_code == 422
+
+
+class ChoosingProvider(ContextProvider):
+    """Chooses as a model might: a form for its dictionary form, a word not in the text, twice."""
+
+    def choose(self, text: str, words: list[str], count: int, level: str) -> list[str]:
+        self.offered, self.count, self.level = words, count, level
+        return ["Water", "child", "child", "went", "glacier", "boat"]
+
+
+def test_words_are_chosen_from_the_texts_own(client: TestClient) -> None:
+    provider = ChoosingProvider()
+    client.app.dependency_overrides[get_provider] = lambda: provider  # type: ignore[attr-defined]
+    try:
+        url = f"/api/readings/{add(client)['id']}/words"
+        chosen = client.post(url, json={}, headers=as_("anna"))
+        assert chosen.status_code == 200, chosen.text
+        # In the text's order, once each, and only its own dictionary forms.
+        assert chosen.json() == {"words": ["child", "boat", "water"]}
+        assert (provider.count, provider.level) == (5, "A2")
+        # Offered: dictionary forms, no names.
+        assert "go" in provider.offered and "went" not in provider.offered
+        assert "anna" not in provider.offered
+
+        # Words kept already, or dropped, are not offered again.
+        more = client.post(url, json={"without": ["Child", "boat"]}, headers=as_("anna"))
+        assert more.json() == {"words": ["water"]}
+        assert "child" not in provider.offered
+
+        # Someone else's text, even one they may read, is not theirs to choose from.
+        assert client.post(url, json={}, headers=as_("boris")).status_code == 404
+    finally:
+        del client.app.dependency_overrides[get_provider]  # type: ignore[attr-defined]
+
+
+def test_words_wait_for_the_meanings(client: TestClient) -> None:
+    client.app.dependency_overrides[get_provider] = lambda: BrokenProvider()  # type: ignore[attr-defined]
+    try:
+        made = add(client)
+    finally:
+        del client.app.dependency_overrides[get_provider]  # type: ignore[attr-defined]
+    early = client.post(f"/api/readings/{made['id']}/words", json={}, headers=as_("anna"))
+    assert (early.status_code, early.json()["error"]["code"]) == (409, "reading_not_ready")

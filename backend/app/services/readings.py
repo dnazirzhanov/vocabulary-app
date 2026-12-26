@@ -22,6 +22,8 @@ from app.models import GlossaryForm, Reading, ReadingCategory, ReadingQuestion, 
 from app.schemas.readings import (
     CategoryIn,
     CategoryOut,
+    ChooseWordsIn,
+    ChosenWordsOut,
     GiveQuestionIn,
     NewReadingIn,
     QuestionOut,
@@ -45,6 +47,10 @@ MAX_CATEGORIES = 50
 GLOSS_BATCH = 150
 # Questions drafted with a text's meanings: three with options, two open (round 2, the owner's).
 QUESTIONS_PER_TEXT = 5
+# Words chosen from a text at a time: one for about every fifteen it has, within these.
+FEWEST_CHOSEN, MOST_CHOSEN = 5, 20
+# What a card's word may be (`HEADWORD` in web/src/local/myDecks.ts).
+_HEADWORD = re.compile(r"[a-z]+([ '-][a-z]+)*")
 _LINE_BREAK_HYPHEN = re.compile(r"(\w)-\n(\w)")
 _PARAGRAPH_BREAK = re.compile(r"\n\s*\n")
 
@@ -367,6 +373,34 @@ def draft_in_background(reading_id: uuid.UUID, provider: Provider, now: datetime
             reading.status = "failed"
             reading.updated_at = now
         db.commit()
+
+
+def choose_words(
+    db: Session, user: User, reading_id: uuid.UUID, body: ChooseWordsIn, provider: Provider
+) -> ChosenWordsOut:
+    """The model only chooses among the text's own words, whose meanings are already written: what
+    it names that isn't one of them is left out."""
+    reading = _own(db, user, reading_id)
+    if reading.status != "ready":
+        raise ApiError(409, "reading_not_ready", "Its meanings are not ready yet")
+    without = {word.strip().lower() for word in body.without}
+    words: dict[str, None] = {}
+    for form in forms_of(reading.body):
+        entry = reading.glossary.get(form)
+        # A name has no part of speech, and is never a card.
+        if entry is None or not entry["p"]:
+            continue
+        word = (entry["l"] or form).lower()
+        if word not in without and len(word) <= 64 and _HEADWORD.fullmatch(word):
+            words[word] = None
+    if not words:
+        return ChosenWordsOut(words=[])
+    count = min(max(math.ceil(reading.words / 15), FEWEST_CHOSEN), MOST_CHOSEN)
+    text, level = "\n\n".join(reading.body), reading.level or "B1"
+    # The model takes seconds: no database connection is held meanwhile.
+    db.commit()
+    named = {word.strip().lower() for word in provider.choose(text, list(words), count, level)}
+    return ChosenWordsOut(words=[word for word in words if word in named][:count])
 
 
 # --- categories ------------------------------------------------------------------------------
