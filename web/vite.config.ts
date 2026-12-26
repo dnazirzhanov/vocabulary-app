@@ -5,8 +5,9 @@ import { dirname, join } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
-// The API runs separately (backend/, port 8000); both dev and preview servers proxy /api to it.
-const proxy = { '/api': 'http://localhost:8000' };
+// The API runs separately (backend/, port 8000; API_PORT for another checkout's e2e run); both dev
+// and preview servers proxy /api to it.
+const proxy = { '/api': `http://localhost:${process.env.API_PORT ?? 8000}` };
 
 /**
  * Reading photos (ADR 0029) runs Tesseract in the browser. Its worker, engine and English model

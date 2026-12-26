@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page, type Request, type Route } from 
 import { openSettings } from './learner.ts';
 
 const SUPABASE = 'http://localhost:54321';
+const API = `http://localhost:${process.env.API_PORT ?? 8000}`;
 
 const base64url = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
 const fakeToken = `${base64url({ alg: 'ES256', typ: 'JWT' })}.${base64url({ sub: 'user-1', role: 'authenticated' })}.sig`;
@@ -262,10 +263,8 @@ test('a group invite survives signing up with a code', async ({ page, browser })
   const teacher = await browser.newContext({
     extraHTTPHeaders: { 'X-Dev-User': `auth-teacher-${Date.now().toString(36)}` },
   });
-  await teacher.request.patch('http://localhost:8000/api/me', { data: { name: 'Ольга' } });
-  const group = await (
-    await teacher.request.post('http://localhost:8000/api/groups', { data: { name: '7Б английский' } })
-  ).json();
+  await teacher.request.patch(`${API}/api/me`, { data: { name: 'Ольга' } });
+  const group = await (await teacher.request.post(`${API}/api/groups`, { data: { name: '7Б английский' } })).json();
   await teacher.close();
 
   await page.goto(`/join/${group.invite_code}`);

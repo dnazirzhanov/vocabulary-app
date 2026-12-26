@@ -22,7 +22,7 @@ from app.schemas.speaking import (
     TranscriptWordOut,
 )
 from app.services.speaking import jobs as jobs_svc
-from app.services.speaking import questions
+from app.services.speaking import questions, recovery
 from app.services.speaking.storage import StorageClient
 
 # The recorder stops at 3:00 (ExerciseScreen); the margin covers a late stop and timer drift.
@@ -151,7 +151,20 @@ def read(db: Session, user: User, session_id: uuid.UUID) -> SessionDetailOut:
         **_to_session_out(session).model_dump(),
         audio=None if audio is None else _to_audio_out(audio),
         assessment=None if assessment is None else _to_assessment_out(assessment, feedback_items),
+        can_retry=recovery.recoverable(db, session),
     )
+
+
+def retry(db: Session, user: User, session_id: uuid.UUID, now: datetime) -> SessionDetailOut:
+    """Assess the same recording again, when the first try failed on our side (ADR 0102)."""
+    session = _owned(db, user, session_id)
+    if not recovery.recoverable(db, session):
+        raise ApiError(
+            409, "session_not_retryable", "This answer cannot be assessed again; record it anew."
+        )
+    recovery.requeue(db, session, now)
+    db.commit()
+    return read(db, user, session_id)
 
 
 async def upload_audio(

@@ -101,6 +101,8 @@ class SessionSummaryOut(BaseModel):
 class SessionDetailOut(SessionOut):
     audio: AudioAssetOut | None
     assessment: AssessmentOut | None = None
+    # Failed on our side with the recording kept: it can be assessed again (ADR 0102).
+    can_retry: bool = False
 
 
 class QuestionOut(BaseModel):
