@@ -205,3 +205,37 @@ def test_the_giver_and_the_owner_read_the_answers_others_see_who_answered(
     ]
     # Nobody outside the group.
     assert client.get(url, headers=as_("boris")).status_code == 404
+
+
+def test_a_given_text_keeps_the_place_its_owner_filed_it_under(client: TestClient) -> None:
+    group = group_of(client)
+    text = "The old bridge crossed a narrow river."
+
+    def give_own(**place: Any) -> tuple[str, str]:
+        made = client.post(
+            "/api/readings", json={"title": "Bridge", "text": text} | place, headers=as_("pavel")
+        ).json()
+        out = give(client, group["id"], reading_ref=f"reading:{made['id']}", words=[]).json()
+        return made["id"], out["id"]
+
+    def seen(assignment: str) -> tuple[str | None, str | None]:
+        listed = client.get("/api/reading-assignments", headers=as_("masha")).json()
+        (one,) = [one for one in listed if one["id"] == assignment]
+        alone = client.get(f"/api/reading-assignments/{assignment}", headers=as_("masha")).json()
+        assert (alone["topic"], alone["category"]) == (one["topic"], one["category"])
+        return one["topic"], one["category"]
+
+    lessons = client.post(
+        "/api/reading-categories", json={"name": "Уроки"}, headers=as_("pavel")
+    ).json()
+    reading, filed = give_own(category_id=lessons["id"])
+    assert seen(filed) == (None, "Уроки")
+    assert seen(give_own(topic="history")[1]) == ("history", None)
+    assert seen(give_own()[1]) == (None, None)
+    assert seen(give(client, group["id"]).json()["id"]) == (None, None)
+
+    # Moved by its owner, it moves for the group; deleted, it has no place left.
+    client.patch(f"/api/readings/{reading}", json={"topic": "nature"}, headers=as_("pavel"))
+    assert seen(filed) == ("nature", None)
+    client.delete(f"/api/readings/{reading}", headers=as_("pavel"))
+    assert seen(filed) == (None, None)

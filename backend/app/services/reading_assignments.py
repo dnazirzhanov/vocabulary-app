@@ -9,6 +9,7 @@ giver's and the group owner's to read (D2).
 """
 
 import uuid
+from collections.abc import Sequence
 from datetime import datetime
 
 from sqlalchemy import insert, select
@@ -22,6 +23,7 @@ from app.models import (
     Reading,
     ReadingAnswer,
     ReadingAssignment,
+    ReadingCategory,
     ReadingQuestion,
     User,
 )
@@ -74,9 +76,34 @@ def _question_out(one: ReadingQuestion) -> QuestionOut:
     )
 
 
+# Where a text is filed: a library topic, or the name of its owner's category; or neither.
+Place = tuple[str | None, str | None]
+
+
+def _places(db: Session, assignments: Sequence[ReadingAssignment]) -> dict[str, Place]:
+    """Each given text's place as its owner has it now, by `reading_ref`. Moved by its owner, it
+    moves for the group too; a library article, or a text since deleted, has none here."""
+    refs = {one.reading_ref for one in assignments if one.reading_ref.startswith("reading:")}
+    if not refs:
+        return {}
+    rows = db.execute(
+        select(Reading.id, Reading.topic, ReadingCategory.name)
+        .outerjoin(ReadingCategory, ReadingCategory.id == Reading.category_id)
+        .where(Reading.id.in_([uuid.UUID(ref.removeprefix("reading:")) for ref in refs]))
+    )
+    return {f"reading:{id_}": (topic, category) for id_, topic, category in rows}
+
+
 def _out(
-    db: Session, user: User, assignment: ReadingAssignment, group: Group, role: str
+    db: Session,
+    user: User,
+    assignment: ReadingAssignment,
+    group: Group,
+    role: str,
+    places: dict[str, Place] | None = None,
 ) -> AssignmentOut:
+    places = _places(db, [assignment]) if places is None else places
+    topic, category = places.get(assignment.reading_ref, (None, None))
     giver = db.get(User, assignment.given_by) if assignment.given_by else None
     words = len(decks._deck_word_ids(db, assignment.deck_id)) if assignment.deck_id else 0
     return AssignmentOut(
@@ -85,6 +112,8 @@ def _out(
         group_name=group.name,
         reading_ref=assignment.reading_ref,
         title=assignment.title,
+        topic=topic,
+        category=category,
         given_by=giver.name if giver else None,
         mine=assignment.given_by == user.id,
         can_take_back=assignment.given_by == user.id or role == "owner",
@@ -163,7 +192,8 @@ def mine(db: Session, user: User) -> list[AssignmentOut]:
         .where(GroupMember.user_id == user.id, ReadingAssignment.removed_at.is_(None))
         .order_by(ReadingAssignment.given_at.desc())
     ).all()
-    return [_out(db, user, assignment, group, role) for assignment, group, role in rows]
+    places = _places(db, [assignment for assignment, _, _ in rows])
+    return [_out(db, user, assignment, group, role, places) for assignment, group, role in rows]
 
 
 def _visible(

@@ -182,3 +182,54 @@ test('the giver reads the answers; others see who answered; the giver can take i
   await expect(mashaPage.getByRole('button', { name: /^От групп/ })).toHaveCount(0);
   await masha.close();
 });
+
+test('a text given to the group is in the section its owner put it in', async ({ page, context, browser }) => {
+  const group = await (
+    await (await named(context, 'Ольга')).request.post('/api/groups', { data: { name: '7Б' } })
+  ).json();
+  const masha = await classmate(browser, group.invite_code, 'Маша');
+  const lessons = await (await context.request.post('/api/reading-categories', { data: { name: 'Уроки' } })).json();
+  const text = 'The old bridge crossed a narrow river.';
+  for (const place of [
+    { title: 'The bridge', topic: 'history' },
+    { title: 'The river', category_id: lessons.id },
+    { title: 'The crossing' },
+  ]) {
+    const made = await (await context.request.post('/api/readings', { data: { text, ...place } })).json();
+    const given = await context.request.post('/api/reading-assignments', {
+      data: { group_id: group.id, reading_ref: `reading:${made.id}`, words: [], questions: [] },
+    });
+    expect(given.status()).toBe(201);
+  }
+  const open = async (on: typeof page, name: string) => {
+    await on.getByRole('button', { name: new RegExp(`^${name}`) }).click();
+    return on.getByRole('region', { name });
+  };
+
+  // Masha: in «История» and «Уроки», as Olga filed them; only the unfiled one is «От групп».
+  const mashaPage = await masha.newPage();
+  await mashaPage.goto('/');
+  await mashaPage.getByRole('navigation').getByRole('button', { name: 'Чтение' }).click();
+  const history = await open(mashaPage, 'История');
+  await expect(history.getByRole('button', { name: /^The bridge/ })).toContainText('от Ольга · 7Б');
+  await expect(await open(mashaPage, 'Уроки')).toContainText('The river');
+  const others = await open(mashaPage, 'От групп');
+  await expect(others.getByRole('listitem')).toHaveCount(1);
+  await expect(others).toContainText('The crossing');
+  // It opens as the group's reading.
+  await others.getByRole('button', { name: /^The crossing/ }).click();
+  await expect(button(mashaPage, 'Ответы группы')).toBeVisible();
+
+  // With a category «уроки» of her own, there is still one: hers, with Olga's text in it.
+  await masha.request.post('/api/reading-categories', { data: { name: 'уроки' } });
+  await mashaPage.reload();
+  await mashaPage.getByRole('navigation').getByRole('button', { name: 'Чтение' }).click();
+  await expect(mashaPage.getByRole('button', { name: /^уроки/i })).toHaveCount(1);
+  await expect(await open(mashaPage, 'уроки')).toContainText('The river');
+
+  // Olga still reaches her group's answers from «От групп».
+  await page.goto('/');
+  await page.getByRole('navigation').getByRole('button', { name: 'Чтение' }).click();
+  await expect((await open(page, 'От групп')).getByRole('listitem')).toHaveCount(3);
+  await masha.close();
+});

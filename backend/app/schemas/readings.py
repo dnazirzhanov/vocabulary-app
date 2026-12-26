@@ -48,6 +48,20 @@ class ReadingChangeIn(_Input):
     topic: LibraryTopic | None = None
 
 
+class ChooseWordsIn(_Input):
+    """Words not to choose: those already kept from the text, or dropped again."""
+
+    without: list[Annotated[str, StringConstraints(max_length=64)]] = Field(
+        default_factory=list, max_length=500
+    )
+
+
+class ChosenWordsOut(BaseModel):
+    """Dictionary forms (`l` in the text's glossary, small letters), in the text's order."""
+
+    words: list[str]
+
+
 class CategoryIn(_Input):
     name: CategoryName
 
@@ -180,6 +194,10 @@ class AssignmentOut(BaseModel):
     group_name: str
     reading_ref: str
     title: str
+    # Where its owner filed it, so the group finds it in the same place: one of the library's
+    # topics, or a category of the owner's by name (ADR 0105). Neither for a library article.
+    topic: str | None = None
+    category: str | None = None
     # Who gave it (their name in the group), and whether it was me.
     given_by: str | None
     mine: bool

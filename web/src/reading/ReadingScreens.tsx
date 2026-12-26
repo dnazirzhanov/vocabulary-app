@@ -5,7 +5,7 @@ import { playAudio } from '../lib/audio.ts';
 import { wordsLabel } from '../lib/pace.ts';
 import { partOfSpeech } from '../lib/partOfSpeech.ts';
 import type { OwnReadings, ReadingAssignment, Session } from '../lib/types.ts';
-import type { LocalCard } from '../local/db.ts';
+import type { AccountDb, LocalCard } from '../local/db.ts';
 import { localDb, withSnapshot } from '../local/session.ts';
 import { dueLabel } from '../lib/deadline.ts';
 import { syncSoon, useLocalVersion } from '../local/sync.ts';
@@ -19,12 +19,13 @@ import {
   MarkerIcon,
   PencilIcon,
   PlusIcon,
+  SparkleIcon,
   SpeakerIcon,
   TrashIcon,
 } from '../ui/icons.tsx';
 import { Dialog } from '../ui/Dialog.tsx';
 import { PrimaryButton } from '../ui/PrimaryButton.tsx';
-import { t } from '../i18n/index.ts';
+import { t, uiLanguage } from '../i18n/index.ts';
 import {
   HEADING,
   LEVELS,
@@ -48,10 +49,12 @@ import {
   type Theme,
 } from './articles.ts';
 import { loadAnswerCounts } from './answers.ts';
-import { addWord, basketCards, cardFor, findDeck, readingRef, removeWord } from './basket.ts';
+import { addWord, addWords, basketCards, cardFor, findDeck, readingRef, removeWord } from './basket.ts';
+import { categoryKey, placeGiven } from './given.ts';
 import { GroupAnswers } from './GroupAnswers.tsx';
 import { Questions } from './Questions.tsx';
 import { ReadingTimer } from './ReadingTimer.tsx';
+import { WordBar, type Touched } from './WordBar.tsx';
 import { ordered, readNotes, saveNotes } from './notes.ts';
 import { contains, coverage, quoteOf, runs, sentenceAt, snap, type Highlight, type Point } from './text.ts';
 import styles from './Reading.module.css';
@@ -160,35 +163,40 @@ export function Library({
     questions: reading.questions_count,
   });
   const mine = own?.readings.filter((reading) => fits(reading.level)) ?? [];
+  const givenRow = (one: ReadingAssignment): Row => ({
+    id: one.reading_ref.replace(/^(library|reading):/, ''),
+    title: one.title,
+    level: null,
+    minutes: 0,
+    questions: one.questions.length,
+    assignmentId: one.id,
+    givenLine: [
+      one.given_by ? t.from(one.given_by, one.group_name) : t.group(one.group_name),
+      one.due_on ? `${t.dueDate.toLowerCase()} ${dueLabel(one.due_on)}` : null,
+    ]
+      .filter(Boolean)
+      .join(' · '),
+  });
+  // A text someone gave me is where they filed it (ADR 0105): in that topic, or in a category of
+  // that name, mine if I have one. «От групп» keeps those filed nowhere, and those I gave myself:
+  // mine are in their section already, and here is the way to the group's answers.
+  const { byTopic, byCategory, unfiled } = placeGiven(given, TOPICS);
+  const inCategory = (name: string) => (byCategory.get(categoryKey(name))?.given ?? []).map(givenRow);
+  const myCategories = new Set((own?.categories ?? []).map((category) => categoryKey(category.name)));
   const sections: Section[] = [
     // Readings given to my groups first: what a teacher or friend asked me to read.
-    ...(given.length > 0
-      ? [
-          {
-            key: 'given',
-            name: t.fromGroups,
-            rows: given.map((one) => ({
-              id: one.reading_ref.replace(/^(library|reading):/, ''),
-              title: one.title,
-              level: null,
-              minutes: 0,
-              questions: one.questions.length,
-              assignmentId: one.id,
-              givenLine: [
-                one.given_by ? t.from(one.given_by, one.group_name) : t.group(one.group_name),
-                one.due_on ? `${t.dueDate.toLowerCase()} ${dueLabel(one.due_on)}` : null,
-              ]
-                .filter(Boolean)
-                .join(' · '),
-            })),
-          },
-        ]
-      : []),
+    ...(unfiled.length > 0 ? [{ key: 'given', name: t.fromGroups, rows: unfiled.map(givenRow) }] : []),
+    ...[...byCategory]
+      .filter(([key]) => !myCategories.has(key))
+      .map(([key, { name }]) => ({ key: `given:${key}`, name, rows: inCategory(name) })),
     // My categories, even an empty one: it is where the next text goes.
     ...(own?.categories ?? []).map((category) => ({
       key: `category:${category.id}`,
       name: category.name,
-      rows: mine.filter((reading) => reading.category_id === category.id).map(ownRow),
+      rows: [
+        ...inCategory(category.name),
+        ...mine.filter((reading) => reading.category_id === category.id).map(ownRow),
+      ],
       mine: { categoryId: category.id },
     })),
     ...(mine.some((reading) => reading.category_id === null && !reading.topic)
@@ -201,11 +209,12 @@ export function Library({
           },
         ]
       : []),
-    // The library's topics, with my texts filed under them first.
+    // The library's topics, with the texts given to me and my own filed under them first.
     ...TOPICS.map((topic) => ({
       key: topic,
       name: TOPIC_NAME[topic](),
       rows: [
+        ...(byTopic.get(topic) ?? []).map(givenRow),
         ...mine.filter((reading) => reading.topic === topic).map(ownRow),
         ...(cards ?? []).filter((card) => card.topic === topic && fits(card.level)),
       ],
@@ -616,6 +625,110 @@ export function Reader({
     };
   }, [account, article, localVersion]);
 
+  const closeWord = useCallback(() => {
+    active.current?.classList.remove(styles.active);
+    active.current = null;
+    setTapped(null);
+  }, []);
+
+  // Choosing the words to learn on the text itself (ADR 0105): a tap adds a word or takes it away.
+  const [choosing, setChoosing] = useState(false);
+  const [touched, setTouched] = useState<Touched | null>(null);
+  // Asked to pick words: at once, or as soon as the text's meanings are ready.
+  const [picking, setPicking] = useState(false);
+  const asking = useRef(false);
+  // Words taken away here are not picked again.
+  const dropped = useRef(new Set<string>());
+  // One change at a time, in the order tapped: two quick taps never make two decks.
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const inTurn = (step: () => Promise<void>) => {
+    queue.current = queue.current.then(step).catch((error: unknown) => setProblem(describeError(error)));
+    return queue.current;
+  };
+  const refreshBasket = async (db: AccountDb, from: Article) => {
+    const id = await findDeck(db, account, from.id, from.title);
+    setDeckId(id);
+    setCards(await basketCards(db, id));
+  };
+  const startChoosing = (first: Touched | null) => {
+    closeWord();
+    setPending(null);
+    setPanel(null);
+    setProblem(null);
+    setTouched(first);
+    setChoosing(true);
+  };
+  const toggleWord = (from: Article, meaning: Meaning, sentence: string) =>
+    inTurn(async () => {
+      const db = localDb();
+      if (!db) return;
+      setProblem(null);
+      const word = meaning.l.toLowerCase();
+      const card = cardFor(await basketCards(db, await findDeck(db, account, from.id, from.title)), word);
+      if (card) {
+        await removeWord(db, card.id);
+        dropped.current.add(word);
+      } else {
+        await addWord(db, account, from, meaning, sentence);
+        dropped.current.delete(word);
+      }
+      syncSoon();
+      await refreshBasket(db, from);
+      setTouched({ kind: card ? 'removed' : 'added', word: meaning.l, meaning: meaning.t });
+    });
+  const ownStatus = article?.own?.status;
+  useEffect(() => {
+    // Meanings that failed and were asked for again: the words follow them all the same.
+    if (!picking || !article || ownStatus !== 'ready' || asking.current) return;
+    asking.current = true;
+    const pick = async () => {
+      const db = localDb();
+      if (!db) return;
+      await queue.current;
+      const kept = await basketCards(db, await findDeck(db, account, article.id, article.title));
+      const without = [...kept.map((card) => card.headword.toLowerCase()), ...dropped.current];
+      const { words } = await api.chooseReadingWords(article.id, without);
+      // Only the adding takes its turn: words can be tapped while the model thinks.
+      await inTurn(async () => {
+        const fresh = words.filter((word) => !dropped.current.has(word));
+        const count = await addWords(db, account, article, fresh);
+        if (count > 0) syncSoon();
+        await refreshBasket(db, article);
+        startChoosing({ kind: 'picked', count });
+      });
+    };
+    void pick()
+      .catch((error: unknown) => setProblem(describeError(error)))
+      .finally(() => {
+        asking.current = false;
+        setPicking(false);
+      });
+    // Only these start it; the rest is read when it runs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [picking, ownStatus]);
+  // While choosing, every word is a button that says whether it is in the set. Set on the DOM in
+  // one pass, as the active word is: a long text is not rendered again at every tap.
+  useLayoutEffect(() => {
+    if (!choosing) return;
+    const words = [...(page.current?.querySelectorAll<HTMLElement>('[data-l]') ?? [])];
+    const inSet = new Set(cards.map((card) => card.headword.toLowerCase()));
+    for (const word of words) {
+      if (!article?.glossary[word.dataset.f!]?.p) continue;
+      word.setAttribute('role', 'button');
+      word.tabIndex = 0;
+      word.setAttribute('aria-pressed', String(inSet.has(word.dataset.l!)));
+    }
+    return () => {
+      for (const word of words) for (const name of ['role', 'tabindex', 'aria-pressed']) word.removeAttribute(name);
+    };
+  }, [choosing, cards, article]);
+  useEffect(() => {
+    if (!choosing) return;
+    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && setChoosing(false);
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [choosing]);
+
   const change = (next: Appearance) => {
     setAppearance(next);
     saveAppearance(next);
@@ -689,12 +802,6 @@ export function Reader({
     };
   }, [article, account]);
 
-  const closeWord = useCallback(() => {
-    active.current?.classList.remove(styles.active);
-    active.current = null;
-    setTapped(null);
-  }, []);
-
   // Esc closes the word's sheet, as ✕ does; a dialog above it takes its own Esc.
   useEffect(() => {
     if (!tapped || panel || editing) return;
@@ -744,6 +851,12 @@ export function Reader({
     const paragraph = word.closest<HTMLElement>('[data-i]');
     if (!paragraph) return;
     const point = { p: Number(paragraph.dataset.i), o: Number(word.dataset.o) };
+    const sentence = sentenceAt(article.body[point.p].replace(HEADING, ''), point.o);
+    if (choosing) {
+      if (meaning.p) void toggleWord(article, meaning, sentence);
+      else setTouched({ kind: found ? 'name' : 'missing', word: found ? meaning.l : form, meaning: meaning.t });
+      return;
+    }
     active.current?.classList.remove(styles.active);
     word.classList.add(styles.active);
     active.current = word;
@@ -753,8 +866,14 @@ export function Reader({
       meaning,
       missing: !found,
       point,
-      sentence: sentenceAt(article.body[point.p].replace(HEADING, ''), point.o),
+      sentence,
     });
+  };
+  const onWordKey = (event: React.KeyboardEvent) => {
+    const word = event.target as HTMLElement;
+    if (!choosing || !word.dataset.f || (event.key !== 'Enter' && event.key !== ' ')) return;
+    event.preventDefault(); // Space would scroll the page
+    word.click();
   };
 
   const save = async (word: Tapped) => {
@@ -810,9 +929,10 @@ export function Reader({
   };
 
   // Words in this article's deck are marked with one style rule: the text is never re-rendered.
-  const savedStyle = cards.length
-    ? `${cards.map((card) => `.${styles.page} [data-l="${CSS.escape(card.headword.toLowerCase())}"]`).join(',')}{background:var(--saved);border-radius:3px}`
-    : '';
+  const savedStyle =
+    cards.length && !choosing
+      ? `${cards.map((card) => `.${styles.page} [data-l="${CSS.escape(card.headword.toLowerCase())}"]`).join(',')}{background:var(--saved);border-radius:3px}`
+      : '';
   const marksFor = (p: number, length: number) =>
     highlights
       .map((one) => coverage(one, p, length)?.join('-') + one.id)
@@ -829,6 +949,7 @@ export function Reader({
       className={styles.reader}
       data-theme={appearance.theme}
       data-sheet={tapped || pending ? 'open' : undefined}
+      data-choosing={choosing || undefined}
       style={{ '--reader-size': `${appearance.size}px` } as CSSProperties}
     >
       {savedStyle && <style>{savedStyle}</style>}
@@ -849,7 +970,7 @@ export function Reader({
           {highlights.length > 0 && <span className={styles.count}>{highlights.length}</span>}
         </button>
         {/* Words kept from this text: one tap into their lesson. Before any, how to keep one. */}
-        {cards.length > 0 ? (
+        {choosing ? null : cards.length > 0 ? (
           <button type="button" className={styles.studyPill} onClick={() => void learn()}>
             {t.studyWords(cards.length)}
           </button>
@@ -933,8 +1054,31 @@ export function Reader({
               </button>
             </p>
           )}
+          {/* My own text: its words to learn, picked for me, then changed on the text itself. */}
+          {article.own && article.own.status !== 'failed' && (
+            <div className={styles.wordTools} lang={uiLanguage}>
+              {cards.length > 0 && !choosing && (
+                <button type="button" className={styles.wordTool} onClick={() => startChoosing(null)}>
+                  <PencilIcon aria-hidden="true" /> {t.changeWords}
+                </button>
+              )}
+              <button
+                type="button"
+                className={cards.length > 0 || choosing ? styles.wordToolQuiet : styles.wordTool}
+                disabled={picking}
+                aria-busy={picking}
+                onClick={() => {
+                  setProblem(null);
+                  setPicking(true);
+                }}
+              >
+                <SparkleIcon aria-hidden="true" />{' '}
+                {picking ? t.choosingWords : cards.length > 0 || choosing ? t.pickMoreWords : t.pickWords}
+              </button>
+            </div>
+          )}
           {/* Words are tapped through this one listener; keyboard users read the sheet's list. */}
-          <div className={styles.body} onClick={onArticleClick}>
+          <div className={styles.body} onClick={onArticleClick} onKeyDown={onWordKey}>
             {article.body.map((text, index) => (
               <Paragraph
                 key={index}
@@ -1001,8 +1145,10 @@ export function Reader({
         </article>
       )}
 
+      {choosing && <WordBar count={cards.length} touched={touched} onDone={() => setChoosing(false)} />}
+
       {/* A selection: highlight it, or highlight it with a note. */}
-      {pending && !tapped && (
+      {pending && !tapped && !choosing && (
         <div className={styles.selectionBar} lang="ru">
           <button type="button" onClick={() => makeHighlight(false)}>
             <MarkerIcon aria-hidden="true" /> {t.highlight}

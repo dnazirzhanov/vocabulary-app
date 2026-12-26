@@ -115,6 +115,24 @@ export function sentenceAt(text: string, offset: number, max = 300): string {
   return sentence.length <= max ? sentence : `${sentence.slice(0, max - 1).trimEnd()}…`;
 }
 
+/**
+ * Where a word (by its dictionary form) is first used as something to learn: the meaning it has
+ * there and its sentence. Null when the text doesn't have it, or only as a name.
+ */
+export function firstUse<M extends { l: string; p: string | null }>(
+  body: readonly string[],
+  glossary: Readonly<Record<string, M>>,
+  word: string,
+): { meaning: M; sentence: string } | null {
+  for (const text of body) {
+    for (const piece of pieces(text)) {
+      const meaning = piece.key ? glossary[piece.key] : undefined;
+      if (meaning?.p && meaning.l.toLowerCase() === word) return { meaning, sentence: sentenceAt(text, piece.start) };
+    }
+  }
+  return null;
+}
+
 /** Does a highlight contain this place? */
 export const contains = (highlight: Highlight, point: Point) =>
   !before(point, highlight.from) && before(point, highlight.to);

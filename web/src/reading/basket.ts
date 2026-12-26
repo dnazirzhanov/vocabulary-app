@@ -1,6 +1,7 @@
-import { addCard, createDeck, deckCards, myDecks, removeCard } from '../local/myDecks.ts';
+import { addCard, createDeck, deckCards, LocalError, myDecks, removeCard } from '../local/myDecks.ts';
 import type { AccountDb, LocalCard } from '../local/db.ts';
-import { isOwn, type Meaning } from './articles.ts';
+import { HEADING, isOwn, type Article, type Meaning } from './articles.ts';
+import { firstUse } from './text.ts';
 
 /**
  * An article's basket is a deck of the learner's own (docs/experiments/reading-mode/decisions.md §2):
@@ -75,6 +76,28 @@ export async function addWord(
     language: article.language,
   });
   return deckId;
+}
+
+/** Several of the text's words at once, by dictionary form; one that can't be a card is passed over. */
+export async function addWords(db: AccountDb, account: string, article: Article, words: readonly string[]) {
+  const body = article.body.map((paragraph) => paragraph.replace(HEADING, ''));
+  const have = new Set(
+    (await basketCards(db, await findDeck(db, account, article.id, article.title))).map((card) =>
+      card.headword.toLowerCase(),
+    ),
+  );
+  let added = 0;
+  for (const word of words) {
+    const use = have.has(word) ? null : firstUse(body, article.glossary, word);
+    if (!use) continue;
+    try {
+      await addWord(db, account, article, use.meaning, use.sentence);
+      added += 1;
+    } catch (error) {
+      if (!(error instanceof LocalError && ['word_in_deck', 'invalid_request'].includes(error.code))) throw error;
+    }
+  }
+  return added;
 }
 
 export const removeWord = (db: AccountDb, cardId: string) => removeCard(db, cardId);

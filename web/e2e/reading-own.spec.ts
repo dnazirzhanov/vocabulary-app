@@ -141,3 +141,72 @@ test('a text of my own filed under one of the library’s topics shows inside it
   await expect(history).toContainText('Wilbur and Orville');
   await expect(section(page, 'Мои тексты')).toHaveCount(0);
 });
+
+test('words picked from my text at one press, then changed by tapping the text', async ({ page }) => {
+  await page.goto('/');
+  await tab(page).click();
+  await section(page, 'Свой текст').click();
+  await page.getByRole('textbox', { name: 'Текст на английском' }).fill(TEXT);
+  await button(page, 'Готово').click();
+  // Pressed at once, before the meanings are ready: the words come when they are.
+  await button(page, 'Подобрать слова').click();
+  const done = (count: number) => button(page, `Готово · ${count}`);
+  await expect(done(5)).toBeVisible({ timeout: 15_000 });
+  const bar = page.getByRole('status').filter({ hasText: 'Нажмите на слово' });
+  await expect(bar).toContainText('Подобрано слов: 5');
+  const word = (form: string) => page.locator(`article [data-f="${form}"]`).first();
+  // The demo picks the longest words; those in the set say so, the others don't.
+  await expect(word('grandmother')).toHaveAttribute('aria-pressed', 'true');
+  await expect(word('bake')).toHaveAttribute('aria-pressed', 'false');
+
+  // One tap takes a word away or adds one, with its meaning below; no sheet over the text.
+  await word('grandmother').click();
+  await expect(word('grandmother')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByRole('status').filter({ hasText: 'убрано' })).toContainText('перевод «grandmother» (демо)');
+  await expect(done(4)).toBeVisible();
+  // Quick taps one after another all count, a word used twice is lit in both places.
+  for (const form of ['bake', 'bread', 'oven']) await word(form).click();
+  await expect(done(7)).toBeVisible();
+  await word('my').click();
+  await expect(page.locator('article [data-f="my"][aria-pressed="true"]')).toHaveCount(2);
+  // By keyboard too.
+  await word('bake').press('Enter');
+  await expect(word('bake')).toHaveAttribute('aria-pressed', 'false');
+  await expect(done(7)).toBeVisible();
+  await done(7).click();
+
+  // Reading again: a tap opens the meaning, as before; the set is the text's deck.
+  await expect(button(page, 'Учить · 7')).toBeVisible();
+  await expect(word('bake')).not.toHaveAttribute('role', 'button');
+  await word('bake').click();
+  await expect(page.getByRole('region', { name: 'bake' })).toBeVisible();
+  await page.getByRole('button', { name: 'Закрыть' }).click();
+  await button(page, 'Изменить слова').click();
+  await expect(word('bread')).toHaveAttribute('aria-pressed', 'true');
+
+  // «Подобрать ещё» adds others, never one taken away; the whole set goes to «Дать группе».
+  const asked = page.waitForRequest('**/api/readings/*/words');
+  await button(page, 'Подобрать ещё').click();
+  const { without } = (await asked).postDataJSON() as { without: string[] };
+  expect(without).toEqual(expect.arrayContaining(['bread', 'grandmother', 'bake']));
+  await expect(done(12)).toBeVisible();
+  await expect(word('grandmother')).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('words that could not be picked say so, and can be asked for again', async ({ page }) => {
+  await page.request.post('/api/readings', { data: { title: 'The village', text: TEXT } });
+  await page.route('**/api/readings/*/words', (route) =>
+    route.fulfill({ status: 502, json: { error: { code: 'generation_failed', message: 'x' } } }),
+  );
+  await page.goto('/');
+  await tab(page).click();
+  await section(page, 'Мои тексты').click();
+  await page.getByRole('button', { name: /^The village/ }).click();
+  await button(page, 'Подобрать слова').click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(button(page, 'Подобрать слова')).toBeEnabled();
+  await page.unroute('**/api/readings/*/words');
+  await button(page, 'Подобрать слова').click();
+  await expect(button(page, 'Готово · 5')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
