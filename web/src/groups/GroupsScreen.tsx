@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, describeError } from '../lib/api.ts';
+import { ask, recall, warm } from '../local/shown.ts';
 import type { GroupSummary } from '../lib/types.ts';
 import { useAsyncAction } from '../lib/useAsyncAction.ts';
 import { Dialog } from '../ui/Dialog.tsx';
@@ -21,14 +22,20 @@ interface GroupsScreenProps {
  * today's promise and whether I did — so a learner in several groups chooses before anything else.
  * Creating a group and joining by code are two quiet buttons that open a window each.
  */
+/** Asked for once the app has opened, so «Друзья» opens with it (ADR 0107). */
+export const warmGroups = () => warm('groups', api.groups);
+
 export function GroupsScreen({ onOpen, onJoinCode }: GroupsScreenProps) {
-  const [groups, setGroups] = useState<GroupSummary[] | null>(null);
+  // What it showed last, at once (ADR 0107).
+  const [groups, setGroups] = useState<GroupSummary[] | null>(() => recall<GroupSummary[]>('groups') ?? null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<'create' | 'join' | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
-    void api.groups().then(setGroups, (caught: unknown) => setLoadError(describeError(caught)));
+    void ask('groups', api.groups).then(setGroups, (caught: unknown) => {
+      if (!recall('groups')) setLoadError(describeError(caught));
+    });
     headingRef.current?.focus();
   }, []);
 

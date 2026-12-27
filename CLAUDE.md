@@ -45,6 +45,9 @@ English vocabulary app for Russian-speaking learners (and teachers' groups):
   is written twice: Alembic's, and `server/migrations/` (with `ALEMBIC_HEAD` in `kit/src/migrate.rs`).
 - **Offline:** don't change how the outbox, the study pack or the service worker behave without a
   test in the `offline` Playwright project.
+- **Tabs open at once** (ADR 0107): a tab's data starts from `recall`, is asked for with `ask` and
+  warmed in `warmTabs`; a lazy tab screen uses `preloadable`, not `lazy`. `e2e/instant-tabs.spec.ts`
+  checks every tab.
 - **Production:**
   - Fly app `slovar-kg` (Stockholm, next to Supabase `eu-north-1`); production Supabase is
     `xlhiwcabkwgojbfhurmp`, never the development project;

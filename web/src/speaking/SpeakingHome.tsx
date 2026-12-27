@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { t } from '../i18n/index.ts';
 import { listQuestions, type SpeakingQuestion } from './api.ts';
+import { ask, recall, warm } from '../local/shown.ts';
 import { ChartIcon, MicIcon, RepeatIcon } from '../ui/icons.tsx';
 import styles from './SpeakingHome.module.css';
 import { BackButton } from '../ui/BackButton.tsx';
@@ -20,6 +21,21 @@ interface TopicEntry {
   questions: SpeakingQuestion[];
 }
 
+const QUESTIONS = 'speaking:questions';
+
+/** Asked for once the app has opened, so «Речь» opens with it (ADR 0107). */
+export const warmSpeaking = () => warm(QUESTIONS, listQuestions);
+
+function byTopic(questions: SpeakingQuestion[]): TopicEntry[] {
+  const map = new Map<string, SpeakingQuestion[]>();
+  for (const q of questions) {
+    const bucket = map.get(q.topic) ?? [];
+    bucket.push(q);
+    map.set(q.topic, bucket);
+  }
+  return Array.from(map.entries()).map(([topic, qs]) => ({ topic, questions: qs }));
+}
+
 /**
  * Speaking's home: three cards, «Шэдоуинг», «Говорение» and «Мои ответы» (the owner, 22 November 2026).
  * «Говорение» opens its topics here, as a second view.
@@ -32,24 +48,18 @@ export function SpeakingHome({
   onOpenArchive,
   onBack,
 }: SpeakingHomeProps) {
-  const [topics, setTopics] = useState<TopicEntry[]>([]);
+  // What it showed last, at once (ADR 0107); the server's answer replaces it a moment later.
+  const [topics, setTopics] = useState<TopicEntry[]>(() => byTopic(recall<SpeakingQuestion[]>(QUESTIONS) ?? []));
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    listQuestions()
+    ask(QUESTIONS, listQuestions)
       .then((qs) => {
-        if (cancelled) return;
-        const map = new Map<string, SpeakingQuestion[]>();
-        for (const q of qs) {
-          const bucket = map.get(q.topic) ?? [];
-          bucket.push(q);
-          map.set(q.topic, bucket);
-        }
-        setTopics(Array.from(map.entries()).map(([topic, questions]) => ({ topic, questions })));
+        if (!cancelled) setTopics(byTopic(qs));
       })
       .catch(() => {
-        if (!cancelled) setError(t.speakingLoadError);
+        if (!cancelled && !recall(QUESTIONS)) setError(t.speakingLoadError);
       });
     return () => {
       cancelled = true;

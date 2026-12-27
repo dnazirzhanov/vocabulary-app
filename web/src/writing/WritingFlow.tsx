@@ -5,6 +5,8 @@ import { ResultScreen } from './ResultScreen.tsx';
 import { WritingArchive, type ArchivePlace } from './WritingArchive.tsx';
 import { WriteScreen } from './WriteScreen.tsx';
 import { WritingHome } from './WritingHome.tsx';
+
+export { warmWriting } from './WritingHome.tsx';
 import type { Submission, TaskType, WritingQuestion } from './api.ts';
 
 type View =

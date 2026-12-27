@@ -1,7 +1,7 @@
 # Rust rewrite: status
 
-**State, 25 December 2026: the server is complete on the branch `rust-rewrite` (PR #180). Production
-still runs Python.** Nothing was merged or deployed.
+**State, 27 December 2026: the server is complete, with what went live since it was made (ADR 0105,
+0106). Production still runs Python.** Next: the trial with copies of real requests.
 
 ## Done
 - Every endpoint and the recording worker, in one program. Python is not needed to run the app.
@@ -32,12 +32,12 @@ it ffmpeg and yt-dlp. CI's verdict: 11 min 8 s before, 4 min 15 s with cold cach
 - Production's own numbers: these are from a laptop.
 
 ## Next
-1. The owner merges, then `cutover.md` step by step.
+1. `cutover.md` step by step, from the trial; the owner says when to switch.
 2. Before Python is removed, a home for what only its command line does: `build-reading` (the reading
    library from its sources), `validate-content`, `wording-reports`, `mentor-metrics`, `vapid-keys`,
    `seed-classmates`; the tests' harness runs in Python and stays.
 3. `backend/loadtest` and the backup scripts work with both already.
 
 ## Rules from the owner
-Not merged, not deployed, no production writes, no secrets in the repo or chat. The old Python app
+No switch without the owner's word, no production writes, no secrets in the repo or chat. The old Python app
 stays until the Rust one is proven with copies of real requests.

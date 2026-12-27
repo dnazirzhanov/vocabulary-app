@@ -27,6 +27,15 @@ export function localChanged() {
   for (const listener of listeners) listener();
 }
 
+let edits = 0;
+
+/**
+ * How many edits have been made to the decks here since the page opened. A screen's copy read
+ * before an edit is out of date: a deck deleted a moment ago must not be shown again (ADR 0107).
+ * The server's answers don't count: what they bring is shown a moment later anyway.
+ */
+export const localEdits = () => edits;
+
 /** A number that changes whenever this device's decks do, to reload from the store. */
 export function useLocalVersion(): number {
   const [version, setVersion] = useState(0);
@@ -40,6 +49,7 @@ export function useLocalVersion(): number {
 
 /** After a local change: soon, so several quick ones go together. */
 export function syncSoon(delay = 1000) {
+  edits += 1;
   localChanged();
   clearTimeout(timer);
   timer = setTimeout(() => void syncNow(), delay);

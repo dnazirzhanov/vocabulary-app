@@ -1,6 +1,7 @@
 import type { AuthChangeEvent, Session as AuthSession } from '@supabase/supabase-js';
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { bindAccount, closeLocal, localForgetter, openLocal, withSnapshot } from './local/session.ts';
+import { shownFor } from './local/shown.ts';
 import { readSnapshot, saveSnapshot } from './local/db.ts';
 import { syncNow } from './local/sync.ts';
 import { setOffline } from './local/online.ts';
@@ -10,7 +11,7 @@ import { DeckScreen } from './decks/DeckScreen.tsx';
 import { WordsScreen } from './words/WordsScreen.tsx';
 import { GoalScreen } from './goal/GoalScreen.tsx';
 import { GroupScreen } from './groups/GroupScreen.tsx';
-import { GroupsScreen } from './groups/GroupsScreen.tsx';
+import { GroupsScreen, warmGroups } from './groups/GroupsScreen.tsx';
 import { JoinScreen } from './groups/JoinScreen.tsx';
 import { DeckTestScreen } from './tests/DeckTestScreen.tsx';
 import { TestRun } from './tests/TestRun.tsx';
@@ -19,13 +20,14 @@ import { CourseScreen } from './home/CourseScreen.tsx';
 import { HomeScreen } from './home/HomeScreen.tsx';
 import { LessonScreen } from './lesson/LessonScreen.tsx';
 import { NavShell, type NavTab } from './nav/NavShell.tsx';
+import { preloadable } from './nav/preloadable.tsx';
 import { reloadIfNewer, takePendingTab } from './lib/freshness.ts';
 import { api, ApiError, describeError } from './lib/api.ts';
 import { authMode, storedSignIn, supabase } from './lib/auth.ts';
 import { forgetRunningTest, runningTest } from './lib/groupTests.ts';
 import { forgetDevice } from './lib/push.ts';
 import type { Deck, Me, Session, Summary, TestAttempt } from './lib/types.ts';
-import { ProgressScreen } from './progress/ProgressScreen.tsx';
+import { ProgressScreen, warmProgress } from './progress/ProgressScreen.tsx';
 import { SessionSummary } from './summary/SessionSummary.tsx';
 import { study } from './study/device.ts';
 import { PrimaryButton } from './ui/PrimaryButton.tsx';
@@ -40,48 +42,40 @@ import type { TaskLink } from './planner/api.ts';
 import { articleOf } from './planner/articleOf.ts';
 
 // Reading Mode (an experiment): its code, styles and font load only when it is opened.
-const ReadingLibrary = lazy(() => import('./reading/ReadingScreens.tsx').then((m) => ({ default: m.Library })));
-const ReadingArticle = lazy(() => import('./reading/ReadingScreens.tsx').then((m) => ({ default: m.Reader })));
-const ReadingGive = lazy(() => import('./reading/GiveReading.tsx').then((m) => ({ default: m.GiveReading })));
-const ReadingEditQuestions = lazy(() =>
-  import('./reading/EditQuestions.tsx').then((m) => ({ default: m.EditQuestions })),
-);
-const ReadingOwnText = lazy(() => import('./reading/OwnText.tsx').then((m) => ({ default: m.OwnText })));
+const ReadingLibrary = preloadable(() => import('./reading/ReadingScreens.tsx').then((m) => m.Library));
+const ReadingArticle = preloadable(() => import('./reading/ReadingScreens.tsx').then((m) => m.Reader));
+const ReadingGive = preloadable(() => import('./reading/GiveReading.tsx').then((m) => m.GiveReading));
+const ReadingEditQuestions = preloadable(() => import('./reading/EditQuestions.tsx').then((m) => m.EditQuestions));
+const ReadingOwnText = preloadable(() => import('./reading/OwnText.tsx').then((m) => m.OwnText));
 
 // Mentor tab: loaded only when its tab is opened, so home does not pull the mentor's
 // deterministic planner and its view of the reading index.
-const MentorScreen = lazy(() => import('./mentor/MentorScreen.tsx').then((m) => ({ default: m.MentorScreen })));
-const PlannerScreen = lazy(() => import('./planner/PlannerScreen.tsx'));
+const MentorScreen = preloadable(() => import('./mentor/MentorScreen.tsx').then((m) => m.MentorScreen));
+const PlannerScreen = preloadable(() => import('./planner/PlannerScreen.tsx').then((m) => m.default));
 import type { StudyItem } from './planner/studyPlan.ts';
 
 // Speaking tab: loaded only when its tab is opened.
-const SpeakingExerciseScreen = lazy(() =>
-  import('./speaking/ExerciseScreen.tsx').then((m) => ({ default: m.ExerciseScreen })),
-);
-const SpeakingHomeScreen = lazy(() => import('./speaking/SpeakingHome.tsx').then((m) => ({ default: m.SpeakingHome })));
-const SpeakingTopicScreen = lazy(() => import('./speaking/TopicScreen.tsx').then((m) => ({ default: m.TopicScreen })));
-const SpeakingQuestionScreen = lazy(() =>
-  import('./speaking/QuestionScreen.tsx').then((m) => ({ default: m.QuestionScreen })),
-);
-const SpeakingArchiveScreen = lazy(() =>
-  import('./speaking/ArchiveScreen.tsx').then((m) => ({ default: m.ArchiveScreen })),
-);
-const SpeakingEvaluationScreen = lazy(() =>
-  import('./speaking/EvaluationScreen.tsx').then((m) => ({ default: m.EvaluationScreen })),
+const SpeakingExerciseScreen = preloadable(() => import('./speaking/ExerciseScreen.tsx').then((m) => m.ExerciseScreen));
+const SpeakingHomeScreen = preloadable(() => import('./speaking/SpeakingHome.tsx').then((m) => m.SpeakingHome));
+const SpeakingTopicScreen = preloadable(() => import('./speaking/TopicScreen.tsx').then((m) => m.TopicScreen));
+const SpeakingQuestionScreen = preloadable(() => import('./speaking/QuestionScreen.tsx').then((m) => m.QuestionScreen));
+const SpeakingArchiveScreen = preloadable(() => import('./speaking/ArchiveScreen.tsx').then((m) => m.ArchiveScreen));
+const SpeakingEvaluationScreen = preloadable(() =>
+  import('./speaking/EvaluationScreen.tsx').then((m) => m.EvaluationScreen),
 );
 // Writing tab: its whole flow is one lazy chunk, loaded when the tab is opened.
-const WritingFlow = lazy(() => import('./writing/WritingFlow.tsx'));
-const ShadowingHomeScreen = lazy(() =>
-  import('./shadowing/ShadowingHome.tsx').then((m) => ({ default: m.ShadowingHome })),
+const WritingFlow = preloadable<{ questionId?: string }>(() =>
+  import('./writing/WritingFlow.tsx').then((m) => m.default),
 );
-const ShadowingPlayerScreen = lazy(() =>
-  import('./shadowing/ShadowingPlayerScreen.tsx').then((m) => ({ default: m.ShadowingPlayerScreen })),
+const ShadowingHomeScreen = preloadable(() => import('./shadowing/ShadowingHome.tsx').then((m) => m.ShadowingHome));
+const ShadowingPlayerScreen = preloadable(() =>
+  import('./shadowing/ShadowingPlayerScreen.tsx').then((m) => m.ShadowingPlayerScreen),
 );
-const SentencePracticeScreen = lazy(() =>
-  import('./shadowing/SentencePractice.tsx').then((m) => ({ default: m.SentencePractice })),
+const SentencePracticeScreen = preloadable(() =>
+  import('./shadowing/SentencePractice.tsx').then((m) => m.SentencePractice),
 );
-const YouTubeCreateScreen = lazy(() =>
-  import('./shadowing/YouTubeCreateScreen.tsx').then((m) => ({ default: m.YouTubeCreateScreen })),
+const YouTubeCreateScreen = preloadable(() =>
+  import('./shadowing/YouTubeCreateScreen.tsx').then((m) => m.YouTubeCreateScreen),
 );
 
 /** Where a deck's page was opened from, for its «Назад». */
@@ -255,6 +249,8 @@ async function signOutHere() {
 
 export function App() {
   const { account, passwordSaved } = useAccount();
+  // Before any tab is drawn: nothing remembered for another sign-in is shown to this one.
+  shownFor(account.status === 'signedIn' || account.status === 'newPassword' ? account.subject : null);
   if (account.status === 'loading') return null;
   if (account.status === 'signedOut') return <AuthScreen invited={pendingInvite() !== null} />;
   if (account.status === 'newPassword') return <NewPasswordScreen onDone={passwordSaved} />;
@@ -341,6 +337,40 @@ function useProfile(subject: string) {
   return { profile, setProfile, error, retry };
 }
 
+/** Soon after the app has opened, when the browser has nothing else to do; cancelled on leaving. */
+function whenQuiet(run: () => void): () => void {
+  let idle: number | undefined;
+  const timer = window.setTimeout(() => {
+    idle = window.requestIdleCallback ? window.requestIdleCallback(run, { timeout: 2000 }) : window.setTimeout(run, 0);
+  }, 300);
+  return () => {
+    window.clearTimeout(timer);
+    if (idle !== undefined) (window.cancelIdleCallback ?? window.clearTimeout)(idle);
+  };
+}
+
+/**
+ * Each tab's code, then its data (ADR 0107): opened later, a tab is drawn in its first frame with
+ * what the server said a moment ago, and asks again behind it. Only the tabs this learner has; data
+ * only online (offline, the tabs open as before, from what the device keeps).
+ */
+function warmTabs(me: Me) {
+  const code: { preload: () => Promise<void> }[] = [PlannerScreen, SpeakingHomeScreen, ShadowingHomeScreen];
+  if (me.reading) code.push(ReadingLibrary);
+  if (me.writing) code.push(WritingFlow);
+  if (me.mentor) code.push(MentorScreen);
+  for (const screen of code) void screen.preload();
+  if (!navigator.onLine) return;
+  const quiet = (warming: Promise<unknown>) => void warming.catch(() => undefined);
+  quiet(warmProgress());
+  quiet(warmGroups());
+  quiet(import('./planner/PlannerScreen.tsx').then((m) => m.warmPlans()));
+  quiet(import('./speaking/SpeakingHome.tsx').then((m) => m.warmSpeaking()));
+  quiet(import('./shadowing/ShadowingHome.tsx').then((m) => m.warmShadowing()));
+  if (me.reading) quiet(import('./reading/ReadingScreens.tsx').then((m) => m.warmReading()));
+  if (me.writing) quiet(import('./writing/WritingFlow.tsx').then((m) => m.warmWriting()));
+}
+
 /** A few screens and no router: all state that matters lives on the server, so home can always reload it. */
 function Learning({ email, subject }: { email: string | null; subject: string }) {
   const { profile, setProfile, error, retry } = useProfile(subject);
@@ -352,6 +382,14 @@ function Learning({ email, subject }: { email: string | null; subject: string })
   // A lesson started from «Планы» (ADR 0089) goes back there when it ends.
   const [fromPlans, setFromPlans] = useState(false);
   const goHome = useCallback(() => setScreen({ name: 'home' }), []);
+  // Once the app has opened and is quiet, every tab's code and data, so each opens at once (ADR 0107).
+  const learner = profile?.me ?? null;
+  const tabs = learner && `${learner.id}:${learner.reading}:${learner.writing}:${learner.mentor}`;
+  useEffect(() => {
+    if (!learner) return;
+    return whenQuiet(() => warmTabs(learner));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each account and its tabs
+  }, [tabs]);
   const openPage = useCallback((deckId: string, from: PageFrom) => {
     setPageFrom(from);
     setScreen({ name: 'deck-page', deckId, from });
