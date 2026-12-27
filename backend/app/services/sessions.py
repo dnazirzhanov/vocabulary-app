@@ -563,7 +563,9 @@ def _spelling_plan(
     words = spelling_ladder.load(db, user, deck.id, now, time_zone)
     # Seeded, so «Вразброс» draws the same words if the request is repeated at the same moment.
     rng = random.Random(f"{user.id}:{now.isoformat()}:spelling")  # noqa: S311
-    chosen = spelling_ladder.pick(request.mode, request.size, words, now, rng)
+    # «Все слова» is all of them (ADR 0108); a number is for the other sets.
+    size = len(words.deck) if request.mode == "all" else request.size
+    chosen = spelling_ladder.pick(request.mode, size, words, now, rng)
     if not chosen:
         raise ApiError(409, "nothing_to_spell", "No words to spell in this set")
     today = set(words.today)

@@ -66,10 +66,10 @@ test('a teacher gives words to a group and a student learns them first', async (
   // Giving the deck to the group: a button on the «Новые карточки» card opens a window, not a
   // section far down the page (ADR 0036).
   await expect(page.getByRole('heading', { name: 'Группы', exact: true })).toHaveCount(0);
-  await button(page, 'Дать группе').click();
-  const give = page.getByRole('dialog', { name: 'Дать группе' });
-  // One list of my groups, with one thing to do on each (ADR 0049): nothing to fill in to give it.
-  const giveTo = give.getByRole('button', { name: 'Дать группе «7Б английский»' });
+  await button(page, 'Поделиться с группой').click();
+  const give = page.getByRole('dialog', { name: 'Поделиться с группой' });
+  // One list of my groups, (ADR 0049, 0108): nothing to fill in to share it.
+  const giveTo = give.getByRole('button', { name: 'Поделиться', exact: true });
   const takeBack = give.getByRole('button', { name: 'Отменить для группы «7Б английский»' });
   await giveTo.click();
   await expect(takeBack).toBeVisible();
@@ -88,11 +88,12 @@ test('a teacher gives words to a group and a student learns them first', async (
   await expect(button(page, 'В группе «7Б английский»')).toBeVisible();
   await page.goto('/');
   await openGroup(page);
-  // The group's decks are folded under «Управление группой», with «Изменить» for the author.
+  // The group's decks are one tap from its page, with «Изменить» for the author (ADR 0108).
   await expect(button(page, 'Дать слова группе')).toHaveCount(0);
-  await page.getByText('Управление группой').click();
+  await page.getByRole('button', { name: /^Колоды группы · 1/ }).click();
   await expect(page.getByRole('heading', { name: 'Колоды группы' })).toBeVisible();
-  await expect(page.locator('details').getByRole('listitem').filter({ hasText: 'Unit 4' })).toContainText(
+  await expect(button(page, 'Изменить')).toBeVisible();
+  await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: 'Unit 4' })).toContainText(
     '2\u00a0слова',
   );
 

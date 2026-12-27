@@ -19,9 +19,9 @@ test('a course level is given to a group and a friend studies it from an earlier
 
   await page.goto('/');
   await openDeck(page, 'Уверенный уровень');
-  await button(page, 'Дать группе').click();
-  const give = page.getByRole('dialog', { name: 'Дать группе' });
-  await give.getByRole('button', { name: 'Дать группе «Друзья»' }).click();
+  await button(page, 'Поделиться с группой').click();
+  const give = page.getByRole('dialog', { name: 'Поделиться с группой' });
+  await give.getByRole('button', { name: 'Поделиться', exact: true }).click();
   await page.keyboard.press('Escape');
   await expect(button(page, 'В группе «Друзья»')).toBeVisible();
 

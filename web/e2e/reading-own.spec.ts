@@ -184,7 +184,7 @@ test('words picked from my text at one press, then changed by tapping the text',
   await button(page, 'Изменить слова').click();
   await expect(word('bread')).toHaveAttribute('aria-pressed', 'true');
 
-  // «Подобрать ещё» adds others, never one taken away; the whole set goes to «Дать группе».
+  // «Подобрать ещё» adds others, never one taken away; the whole set goes to «Поделиться с группой».
   const asked = page.waitForRequest('**/api/readings/*/words');
   await button(page, 'Подобрать ещё').click();
   const { without } = (await asked).postDataJSON() as { without: string[] };

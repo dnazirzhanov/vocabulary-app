@@ -1288,7 +1288,7 @@
   cursor: pointer;
 }
 
-/* «Дать группе» at the end of a text: quiet, under «Готово». */
+/* «Поделиться с группой» at the end of a text: quiet, under «Готово». */
 .giveLink {
   align-self: center;
   min-height: 44px;

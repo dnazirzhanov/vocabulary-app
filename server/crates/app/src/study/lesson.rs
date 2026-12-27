@@ -459,7 +459,9 @@ async fn plan_to_spell(cx: &Cx, request: &Spelling) -> Result<Planned> {
         visible(&cx.db, &cx.settings, &cx.user, &request.deck_id),
         spelling::load(&cx.db, &cx.user, &request.deck_id, cx.now, &cx.zone),
     )?;
-    let chosen = words.pick(request.mode, request.size.0, cx.now, &mut rand::rng());
+    // «Все слова» is all of them (ADR 0108); a number is for the other sets.
+    let size = if request.mode == Mode::All { words.deck.len() } else { request.size.0 };
+    let chosen = words.pick(request.mode, size, cx.now, &mut rand::rng());
     if chosen.is_empty() {
         return Err(Error::conflict("nothing_to_spell", "No words to spell in this set"));
     }

@@ -211,7 +211,7 @@ class StartHardSession(_Input):
 class StartSpellingSession(_Input):
     """Spelling cards (ADR 0016) for one set of a deck's words (ADR 0056), at most `size`
     (ADR 0026): `mix` (due hard words, then today's and other words never spelled), `today`,
-    `hard` or `random`."""
+    `hard` or `random`; `all` is every word of the deck, whatever the `size` (ADR 0108)."""
 
     kind: Literal["spelling"]
     deck_id: Annotated[str, StringConstraints(max_length=64)]

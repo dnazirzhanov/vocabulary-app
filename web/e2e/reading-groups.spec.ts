@@ -28,13 +28,13 @@ test('a reading given with its words and questions reaches the group in one step
   ).json();
   const masha = await classmate(browser, group.invite_code, 'Маша');
 
-  // Olga, at the end of Tea: «Дать группе».
+  // Olga, at the end of Tea: «Поделиться с группой».
   await page.goto('/');
   await page.getByRole('navigation').getByRole('button', { name: 'Чтение' }).click();
   await page.getByRole('button', { name: /^Культура/ }).click();
   await page.getByRole('button', { name: /^Tea/ }).click();
-  await button(page, 'Дать группе').click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Дать группе' })).toBeVisible();
+  await button(page, 'Поделиться с группой').click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Поделиться с группой' })).toBeVisible();
   // Her only group is picked already; one word chosen; one question changed, one dropped.
   await expect(button(page, '7Б')).toHaveAttribute('aria-pressed', 'true');
   await button(page, 'leaf').click();
@@ -42,7 +42,7 @@ test('a reading given with its words and questions reaches the group in one step
   await page.getByRole('textbox', { name: 'Вопросы к тексту 4' }).fill('Why do you drink tea, or why not?');
   await page.getByRole('spinbutton', { name: 'Слов от' }).first().fill('10');
   await page.getByRole('button', { name: 'Убрать вопрос 5' }).click();
-  await page.getByRole('main').getByRole('button', { name: 'Дать группе', exact: true }).click();
+  await page.getByRole('main').getByRole('button', { name: 'Поделиться с группой', exact: true }).click();
   await expect(page.getByRole('status')).toHaveText(/Готово: текст у группы «7Б»/);
 
   // Masha finds it under «От групп», from Olga.
@@ -85,24 +85,24 @@ test('a reading goes to several groups at once', async ({ page, context }) => {
   await page.getByRole('navigation').getByRole('button', { name: 'Чтение' }).click();
   await page.getByRole('button', { name: /^Культура/ }).click();
   await page.getByRole('button', { name: /^Tea/ }).click();
-  await button(page, 'Дать группе').click();
+  await button(page, 'Поделиться с группой').click();
   // Two groups: none picked yet; both are.
   await expect(page.getByRole('group', { name: 'Группы' })).toBeVisible();
   await button(page, '7Б').click();
   await button(page, '8А').click();
-  await page.getByRole('main').getByRole('button', { name: 'Дать группе', exact: true }).click();
+  await page.getByRole('main').getByRole('button', { name: 'Поделиться с группой', exact: true }).click();
   await expect(page.getByRole('status')).toHaveText(/Готово: текст у групп «7Б», «8А»/);
   const given = (await (await page.request.get('/api/reading-assignments')).json()) as { group_name: string }[];
   expect(given.map((one) => one.group_name).sort()).toEqual(['7Б', '8А']);
 });
 
-test('with no group yet, «Дать группе» says how to get one', async ({ page }) => {
+test('with no group yet, «Поделиться с группой» says how to get one', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('navigation').getByRole('button', { name: 'Чтение' }).click();
   await page.getByRole('button', { name: /^Культура/ }).click();
   await page.getByRole('button', { name: /^Tea/ }).click();
-  await button(page, 'Дать группе').click();
-  await expect(page.getByText(/Чтобы дать текст группе, сначала вступите в группу/)).toBeVisible();
+  await button(page, 'Поделиться с группой').click();
+  await expect(page.getByText(/Чтобы поделиться текстом с группой, сначала вступите в группу/)).toBeVisible();
 });
 
 test('the giver reads the answers; others see who answered; the giver can take it back', async ({

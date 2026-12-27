@@ -13,7 +13,7 @@ import styles from './GiveExercise.module.css';
 type When = 'today' | 'tomorrow' | 'daily';
 
 /**
- * «Дать группе» on a shadowing exercise: one step makes it a task with the exercise as its material
+ * «Поделиться с группой» on a shadowing exercise: one step makes it a task with the exercise as its material
  * (ADR 0096) in each group ticked, of those whose tasks I may set. Members open it from the task, and
  * doing it ticks the task.
  */
@@ -139,7 +139,7 @@ export function GiveExercise({ exercise }: { exercise: ShadowingExercise }) {
             aria-busy={busy}
             onClick={() => void give()}
           >
-            {t.give}
+            {t.share}
           </PrimaryButton>
         </div>
       </Dialog>

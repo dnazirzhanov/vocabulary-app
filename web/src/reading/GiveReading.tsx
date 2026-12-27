@@ -50,8 +50,8 @@ function candidates(article: Article, kept: ReadonlySet<string>): GivenWord[] {
 }
 
 /**
- * «Дать группе» (round 2, D): one screen, top to bottom — the groups and a deadline, the words to
- * learn from the text, the questions (the giver's to change, add or drop), then «Дать группе».
+ * «Поделиться с группой» (round 2, D): one screen, top to bottom — the groups and a deadline, the words to
+ * learn from the text, the questions (the giver's to change, add or drop), then «Поделиться с группой».
  * The opposite of a form in a classroom tool: everything starts filled in; most givers only pick
  * the groups (one or several: each gets the same text, words and questions).
  */

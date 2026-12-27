@@ -55,10 +55,11 @@ test('a teacher’s «Выучить к» spreads a deck over the days before it
   await page.goto('/');
   await page.getByRole('button', { name: /^Unit 5/ }).click();
   // From the deck's own page, the quiet icon beside the title opens the window (ADR 0036).
-  await button(page, 'Дать группе').click();
-  const give = page.getByRole('dialog', { name: 'Дать группе' });
-  // Given in one tap, then a deadline on its own line (ADR 0049).
-  await give.getByRole('button', { name: 'Дать группе «7Б английский»' }).click();
+  await button(page, 'Поделиться с группой').click();
+  const give = page.getByRole('dialog', { name: 'Поделиться с группой' });
+  // Shared in one tap (my only group is ticked already), then a deadline on its own line (ADR 0049).
+  await expect(give.getByRole('checkbox', { name: '7Б английский' })).toBeChecked();
+  await give.getByRole('button', { name: 'Поделиться', exact: true }).click();
   const deadline = give.getByLabel('Срок для группы «7Б английский»');
   await deadline.fill(dueOn);
   await expect(give.getByText(`К ${dueText}`)).toBeVisible();
@@ -67,8 +68,8 @@ test('a teacher’s «Выучить к» spreads a deck over the days before it
   await expect(give.getByText('Указать срок')).toBeVisible();
   await deadline.fill(dueOn);
   await expect(give.getByText(`К ${dueText}`)).toBeVisible();
-  // Given to its only group: no more «Дать» to offer.
-  await expect(give.getByRole('button', { name: /^Дать группе/ })).toHaveCount(0);
+  // Given to its only group: no more «Поделиться» to offer.
+  await expect(give.getByRole('button', { name: 'Поделиться', exact: true })).toHaveCount(0);
   await page.keyboard.press('Escape');
   // The deck's page says where it is, on the same labelled button as the editor's card.
   await expect(button(page, 'В группе «7Б английский»')).toBeVisible();

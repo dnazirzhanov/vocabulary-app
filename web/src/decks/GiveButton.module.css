@@ -1,4 +1,4 @@
-/* «Дать группе» (ADR 0036): a small outline button; a check and the group's name once given. */
+/* «Поделиться с группой» (ADR 0036): a small outline button; a check and the group's name once given. */
 .button {
   display: inline-flex;
   align-items: center;

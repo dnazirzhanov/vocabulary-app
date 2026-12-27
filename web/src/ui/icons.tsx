@@ -97,11 +97,19 @@ export const PersonIcon = (props: IconProps) => (
   </svg>
 );
 
-/** An arrow out of a tray: handing something on — «Дать группе» (the invite keeps PersonPlusIcon). */
+/** An arrow out of a tray: handing something on — «Поделиться с группой» (the invite keeps PersonPlusIcon). */
 export const ShareIcon = (props: IconProps) => (
   <svg {...base} {...props}>
     <path d="M12 15V4M8 8l4-4 4 4" />
     <path d="M5 12v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" />
+  </svg>
+);
+
+/** Two links of a chain: an address to send. */
+export const LinkIcon = (props: IconProps) => (
+  <svg {...base} {...props}>
+    <path d="M10 14a4 4 0 0 0 5.7 0l3.1-3.1a4 4 0 0 0-5.7-5.7L12 6.3" />
+    <path d="M14 10a4 4 0 0 0-5.7 0l-3.1 3.1a4 4 0 0 0 5.7 5.7l1.1-1.1" />
   </svg>
 );
 

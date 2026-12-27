@@ -6,6 +6,7 @@ import { useAsyncAction } from '../lib/useAsyncAction.ts';
 import type { TestAttempt, TestAttemptSummary, TestDetail, TestResultRow } from '../lib/types.ts';
 import { Dialog } from '../ui/Dialog.tsx';
 import { BackIcon } from '../ui/icons.tsx';
+import { LinkButton } from '../ui/LinkButton.tsx';
 import { PrimaryButton } from '../ui/PrimaryButton.tsx';
 import shared from '../groups/Groups.module.css';
 import report from '../groups/Group.module.css';
@@ -59,6 +60,18 @@ export function DeckTestScreen({ groupId, deckId, onRun, onBack }: DeckTestScree
     if (ready) headingRef.current?.focus();
   }, [ready]);
 
+  // The group's code, for the test's link, known before the tap: a phone's sharing window opens only
+  // straight from one.
+  const manager = detail?.can_manage ?? false;
+  const [code, setCode] = useState<string | null>(null);
+  useEffect(() => {
+    if (!manager) return;
+    void api.groups().then(
+      (groups) => setCode(groups.find((group) => group.id === groupId)?.invite_code ?? null),
+      () => undefined,
+    );
+  }, [manager, groupId]);
+
   const left = useSecondsLeft(detail?.mine.state === 'running' ? detail.mine.deadline_at : null);
   const expired = left === 0;
   useEffect(() => {
@@ -83,7 +96,7 @@ export function DeckTestScreen({ groupId, deckId, onRun, onBack }: DeckTestScree
     );
   }
 
-  const { test, mine, can_manage: manager } = detail;
+  const { test, mine } = detail;
   const start = () => run(async () => onRun(await api.startTestAttempt(groupId, deckId, 'test')));
   const setOpen = (value: boolean) => run(async () => setDetail(await api.openTest(groupId, deckId, value)));
 
@@ -172,6 +185,15 @@ export function DeckTestScreen({ groupId, deckId, onRun, onBack }: DeckTestScree
                   <button type="button" className={shared.linkButton} onClick={() => setSetting(true)}>
                     {t.setUpTheTest}
                   </button>
+                )}
+                {code && (
+                  <LinkButton
+                    code={code}
+                    target={{ kind: 'test', deckId }}
+                    title={detail.title}
+                    label={t.testLink}
+                    full
+                  />
                 )}
               </div>
             )}

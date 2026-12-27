@@ -8,6 +8,7 @@ import { setOffline } from './local/online.ts';
 import { AuthScreen, NewPasswordScreen } from './auth/AuthScreen.tsx';
 import { DeckEditor } from './decks/DeckEditor.tsx';
 import { DeckScreen } from './decks/DeckScreen.tsx';
+import { GroupDecks } from './decks/GroupDecks.tsx';
 import { WordsScreen } from './words/WordsScreen.tsx';
 import { GoalScreen } from './goal/GoalScreen.tsx';
 import { GroupScreen } from './groups/GroupScreen.tsx';
@@ -26,6 +27,7 @@ import { api, ApiError, describeError } from './lib/api.ts';
 import { authMode, storedSignIn, supabase } from './lib/auth.ts';
 import { forgetRunningTest, runningTest } from './lib/groupTests.ts';
 import { forgetDevice } from './lib/push.ts';
+import { parseInvite, type LinkTarget } from './lib/shareLink.ts';
 import type { Deck, Me, Session, Summary, TestAttempt } from './lib/types.ts';
 import { ProgressScreen, warmProgress } from './progress/ProgressScreen.tsx';
 import { SessionSummary } from './summary/SessionSummary.tsx';
@@ -79,7 +81,10 @@ const YouTubeCreateScreen = preloadable(() =>
 );
 
 /** Where a deck's page was opened from, for its «Назад». */
-type PageFrom = 'home' | 'course' | 'progress' | 'reading-decks' | 'plans';
+type PageFrom = 'home' | 'course' | 'progress' | 'reading-decks' | 'plans' | GroupPage;
+/** From a group's decks (ADR 0108). */
+type GroupPage = `group:${string}`;
+const groupOf = (from?: string) => (from?.startsWith('group:') ? from.slice('group:'.length) : null);
 
 type Screen =
   | { name: 'home' }
@@ -109,6 +114,7 @@ type Screen =
   | { name: 'groups' }
   | { name: 'board'; groupId: string; invite?: boolean }
   // A group's tests (ADR 0046); `initial`: the attempt just started, absent after a reload.
+  | { name: 'group-decks'; groupId: string }
   | { name: 'tests'; groupId: string }
   | { name: 'deck-test'; groupId: string; deckId: string }
   | { name: 'test-run'; groupId: string; deckId: string; attemptId: string; initial?: TestAttempt }
@@ -122,27 +128,27 @@ type Screen =
   // `from`: opened from the deck's words (ADR 0051), which «Назад» returns to.
   // `from`: opened from a deck page's words. `back`: opened from the decks made from readings.
   | { name: 'deck'; deckId: string; groupId: string | null; from?: PageFrom; back?: 'reading-decks' }
-  | { name: 'join'; code: string }
+  | { name: 'join'; code: string; target?: LinkTarget }
   | { name: 'reading' }
   | { name: 'article'; articleId: string; assignmentId?: string }
-  // «Дать группе» for a text (round 2, D).
+  // «Поделиться с группой» for a text (round 2, D).
   | { name: 'give-reading'; articleId: string }
   // «Изменить вопросы» for a text of one's own.
   | { name: 'edit-questions'; articleId: string }
   // «Свой текст»: a text of one's own for Reading Mode, into this category (round 2).
   | { name: 'own-text'; categoryId: string | null };
 
-// An invite link (/join/CODE) is remembered for this tab, so it survives signing in and the
+// An invite link (/join/CODE), or one to a group's deck or test (ADR 0108), is remembered for this tab, so it survives signing in and the
 // first-run screens; the address bar goes back to "/" because the app has no router.
 const INVITE_KEY = 'pendingInvite';
 function rememberInviteFromUrl() {
-  const match = /^\/join\/([A-Za-z0-9-]{4,16})\/?$/.exec(location.pathname);
-  if (!match) return;
+  if (!parseInvite(location.pathname)) return;
+  const invite = location.pathname.slice('/join/'.length);
   try {
-    sessionStorage.setItem(INVITE_KEY, match[1]);
+    sessionStorage.setItem(INVITE_KEY, invite);
   } catch {
     // storage unavailable (private mode): the join screen still opens for this page load
-    pendingFallback = match[1];
+    pendingFallback = invite;
   }
   history.replaceState(null, '', '/');
 }
@@ -178,8 +184,8 @@ function ReopenTab({ open }: { open: (tab: NavTab) => void }) {
 }
 
 const startScreen = (): Screen => {
-  const code = pendingInvite();
-  if (code) return { name: 'join', code };
+  const invite = parseInvite(`/join/${pendingInvite() ?? ''}`);
+  if (invite) return { name: 'join', ...invite };
   // A reload in the middle of a test goes straight back to it: its clock keeps running.
   const running = runningTest();
   return running ? { name: 'test-run', ...running } : { name: 'home' };
@@ -563,9 +569,13 @@ function Learning({ email, subject }: { email: string | null; subject: string })
     return (
       <JoinScreen
         code={screen.code}
+        target={screen.target}
         onJoined={(groupId) => {
           forgetInvite();
-          setScreen({ name: 'board', groupId });
+          const { target } = screen;
+          if (target?.kind === 'deck') openPage(target.deckId, `group:${groupId}`);
+          else if (target) setScreen({ name: 'deck-test', groupId, deckId: target.deckId });
+          else setScreen({ name: 'board', groupId });
         }}
         onCancel={() => {
           forgetInvite();
@@ -646,13 +656,25 @@ function Learning({ email, subject }: { email: string | null; subject: string })
           key={screen.groupId}
           groupId={screen.groupId}
           inviteOnOpen={screen.invite}
-          onOpenDeck={(deckId) => setScreen({ name: 'deck', deckId, groupId: screen.groupId })}
+          onDecks={() => setScreen({ name: 'group-decks', groupId: screen.groupId })}
           onTests={() => setScreen({ name: 'tests', groupId: screen.groupId })}
           onOpenLink={openLink}
           onBack={() => setScreen({ name: 'groups' })}
           onLeft={() => {
             setScreen({ name: 'groups' });
           }}
+        />
+      );
+    }
+    if (screen.name === 'group-decks') {
+      const { groupId } = screen;
+      return (
+        <GroupDecks
+          key={groupId}
+          groupId={groupId}
+          onOpen={(deckId) => openPage(deckId, `group:${groupId}`)}
+          onEdit={(deckId) => setScreen({ name: 'deck', deckId, groupId })}
+          onBack={() => setScreen({ name: 'board', groupId })}
         />
       );
     }
@@ -682,12 +704,12 @@ function Learning({ email, subject }: { email: string | null; subject: string })
     if (screen.name === 'deck') {
       const { deckId, groupId, from, back } = screen;
       const leaveEditor = (): Screen =>
-        groupId ? { name: 'board', groupId } : back ? { name: 'reading-decks' } : { name: 'home' };
+        groupId ? { name: 'group-decks', groupId } : back ? { name: 'reading-decks' } : { name: 'home' };
       return (
         <DeckEditor
           key={deckId}
           deckId={deckId}
-          backLabel={from ? t.deckWords : groupId ? t.toTheGroup : back ? t.fromReading : t.myDecks}
+          backLabel={from ? t.deckWords : groupId ? t.theGroupSDecks : back ? t.fromReading : t.myDecks}
           onDone={(title) => setScreen(from ? { name: 'words', deckId, title, mine: true, from } : leaveEditor())}
           onDeleted={() => setScreen(leaveEditor())}
           onStudy={(session) => startSession(session, deckId)}
@@ -900,7 +922,9 @@ function Learning({ email, subject }: { email: string | null; subject: string })
                   ? t.fromReading
                   : from === 'plans'
                     ? t.plans
-                    : t.myDecks
+                    : groupOf(from)
+                      ? t.theGroupSDecks
+                      : t.myDecks
           }
           onBack={() => setScreen(backTo(from))}
           onSession={startSession}
@@ -939,9 +963,10 @@ function Learning({ email, subject }: { email: string | null; subject: string })
   }
 }
 
-/** The navigation entry a screen belongs to: decks and their words are part of today. */
 /** Where a deck's page goes back to. */
 function backTo(from: PageFrom): Screen {
+  const groupId = groupOf(from);
+  if (groupId) return { name: 'group-decks', groupId };
   if (from === 'course') return { name: 'course' };
   if (from === 'reading-decks') return { name: 'reading-decks' };
   if (from === 'progress') return { name: 'progress' };
@@ -949,6 +974,7 @@ function backTo(from: PageFrom): Screen {
   return { name: 'home' };
 }
 
+/** The navigation entry a screen belongs to: decks and their words are part of today. */
 function tabOf(screen: Screen): NavTab {
   if (screen.name === 'mentor') return 'mentor';
   if (screen.name === 'plans') return 'plans';
@@ -968,10 +994,11 @@ function tabOf(screen: Screen): NavTab {
     ].includes(screen.name)
   )
     return 'speaking';
+  if ((screen.name === 'deck-page' || screen.name === 'words') && groupOf(screen.from)) return 'friends';
   if (screen.name === 'writing') return 'writing';
   if (screen.name === 'progress') return 'progress';
   if (['reading', 'article', 'own-text', 'give-reading', 'edit-questions'].includes(screen.name)) return 'reading';
-  if (['groups', 'board', 'tests', 'deck-test'].includes(screen.name)) return 'friends';
-  if (screen.name === 'deck') return screen.groupId ? 'friends' : 'today';
+  if (['groups', 'board', 'group-decks', 'tests', 'deck-test'].includes(screen.name)) return 'friends';
+  if (screen.name === 'deck') return screen.groupId || groupOf(screen.from) ? 'friends' : 'today';
   return 'today';
 }

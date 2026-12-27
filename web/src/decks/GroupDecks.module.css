@@ -1,39 +1,68 @@
-/* The group's decks, folded under «Управление группой» (ADR 0032): a plain list. */
-.section {
+/* The group's decks (ADR 0108): a card each, the deck itself on top, what to do with it below. */
+.list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-}
-
-.title {
-  font-size: var(--text-body);
-  font-weight: var(--weight-display);
-}
-
-.hint {
-  color: var(--color-text-muted);
-  font-size: var(--text-meta);
-}
-
-.list {
+  gap: var(--space-3);
   margin: 0;
   padding: 0;
   list-style: none;
-  border-top: 1px solid var(--color-border);
 }
 
 .item {
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: inset 0 0 0 1px var(--color-border);
+}
+
+.deck {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  min-height: 52px;
-  border-bottom: 1px solid var(--color-border);
+  width: 100%;
+  min-height: 60px;
+  padding: var(--space-3) var(--space-3) var(--space-1);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.deck:hover {
+  background: var(--color-primary-tint);
+}
+
+.deck > span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.meta {
+.deck strong {
+  font-weight: var(--weight-display);
+}
+
+.deck small {
   color: var(--color-text-muted);
+  font-size: var(--text-meta);
+}
+
+.deck svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--color-text-muted);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding: 0 var(--space-1) var(--space-1);
   font-size: var(--text-meta);
 }
 
@@ -52,12 +81,6 @@
 
 .linkButton:hover {
   background: var(--color-primary-tint);
-}
-
-.actions {
-  display: flex;
-  flex: none;
-  gap: var(--space-3);
 }
 
 .confirm {

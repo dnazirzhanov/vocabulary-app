@@ -435,7 +435,9 @@ def test_all_words_spells_the_whole_deck_and_unseen_words_stay_off_the_ladder(
     play(STUDY, DAY0, spell=False)  # house, water, friend, buy, cheap
     everything = {**SPELLING, "mode": "all", "size": 10}
     session = client.post("/api/sessions", json=everything, headers=at(DAY0)).json()
-    words = [word_at(session, i) for i in range(10)]
+    # All hundred, whatever `size` says (ADR 0108): cut to ten, the rest were never reached.
+    words = [word_at(session, i) for i in range(len(session["exercises"]))]
+    assert len(words) == len(set(words)) == 100
     assert words[:6] == ["house", "water", "friend", "buy", "cheap", "money"]  # money: never met
     assert spelling_state(client)["words"] == 100
     for index, exercise in enumerate(session["exercises"]):
