@@ -326,53 +326,37 @@ test('someone who starts and never comes back still gets a result', async ({ pag
   await expect(page.getByRole('region', { name: 'Не сдали' }).getByRole('listitem')).toHaveText(['Анна0 из 10 · 0%']);
 });
 
-test('practice shows its mistakes, to the owner too, and not to the group', async ({ page, context, browser }) => {
+test('before a test opens there is nothing else to start, and then only the test', async ({
+  page,
+  context,
+  browser,
+}) => {
   const group = await ownerGroup(context, 3);
   await context.request.put(`/api/groups/${group.id}/tests/${group.deckId}`, { data: {} });
 
   const anna = await member(browser, group.code, 'Анна');
   const annaPage = await anna.newPage();
+  await annaPage.clock.install();
   await openDeckTest(annaPage);
-  // Practice needs only a saved test; the timed one is still closed, and the page says which is which.
-  await expect(annaPage.getByText('Тренировка — это не тест.', { exact: false })).toBeVisible();
-  await button(annaPage, 'Тренировка').click();
-  await expect(annaPage.getByRole('timer')).toHaveCount(0);
-  await expect(annaPage.locator('[data-spelling]').getByText(/^Тренировка · слово 1 из \d+$/)).toBeVisible();
-  await expect(annaPage.getByRole('button', { name: /Подсказка/ })).toHaveCount(0);
-  await answerAll(annaPage, ['неудача']);
-  await expect(annaPage.getByRole('img', { name: '2 из 3 · 66%' })).toBeVisible();
-  await expect(annaPage.getByText('Сдано', { exact: true })).toHaveCount(0);
-  await expect(annaPage.getByRole('region', { name: 'Ошибки' })).toContainText('setback');
+  // A second button here was once taken for the test (ADR 0106).
+  await expect(annaPage.getByText('Тест ещё не открыт')).toBeVisible();
+  await expect(annaPage.locator('main').getByRole('button')).toHaveCount(0);
 
-  // Again, in a new attempt.
-  await button(annaPage, 'Ещё раз').click();
-  await expect(meaning(annaPage)).toBeVisible();
+  await openDeckTest(page);
+  await expect(page.getByRole('button', { name: 'Тренировка' })).toHaveCount(0);
+  await button(page, 'Открыть тест').click();
+  await expect(button(page, 'Закрыть тест')).toBeVisible();
+
+  // It opens under a student who is waiting, without a reload, and is the one thing to press.
+  await annaPage.clock.fastForward(31_000);
+  await expect(button(annaPage, 'Начать тест')).toBeVisible();
+  await expect(annaPage.locator('main').getByRole('button')).toHaveCount(1);
+  await startTest(annaPage);
   await answerAll(annaPage, ['неудача']);
   await button(annaPage, 'Готово').click();
 
-  // The owner sees it before the test is even open, apart from real results, with every mistake.
   await openDeckTest(page);
-  const waiting = page.getByRole('region', { name: 'Ещё не проходили' });
-  await expect(waiting.getByRole('listitem')).toContainText(['Тренировка · 2 из 3 · 66%']);
-  await expect(page.getByRole('region', { name: 'Сдали', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Не сдали' })).toHaveCount(0);
-  await waiting.getByRole('button', { name: /Анна/ }).click();
-  const anna1 = page.getByRole('dialog', { name: 'Анна' });
-  await expect(anna1.getByText('2 из 3 · 66%')).toHaveCount(2);
-  await expect(anna1.getByRole('list', { name: 'Ошибки' })).toHaveCount(1); // the newest is open
-  await expect(anna1.getByRole('list', { name: 'Ошибки' })).toContainText('setback');
-  await anna1.getByRole('button', { name: 'Закрыть' }).click();
-  await expect(anna1).toHaveCount(0);
-
-  // The rest of the group knows nothing of it.
-  await button(page, 'Открыть тест').click();
-  const boris = await member(browser, group.code, 'Борис');
-  const borisPage = await boris.newPage();
-  await openDeckTest(borisPage);
-  const seen = borisPage.getByRole('region', { name: 'Ещё не проходили' });
-  await expect(seen.getByRole('listitem')).toHaveText([/Борис/, 'Анна']);
-  await expect(seen.getByRole('button')).toHaveCount(0);
-  await boris.close();
+  await expect(page.getByRole('region', { name: 'Не сдали' }).getByRole('listitem')).toHaveText(['Анна2 из 3 · 66%']);
   await anna.close();
 });
 
@@ -746,6 +730,9 @@ test('music plays while the words are answered, can be turned off, and stops at 
 }) => {
   const group = await ownerGroup(context, 3);
   await context.request.put(`/api/groups/${group.id}/tests/${group.deckId}`, { data: {} });
+  const setOpen = (open: boolean) =>
+    context.request.put(`/api/groups/${group.id}/tests/${group.deckId}/open`, { data: { open } });
+  await setOpen(true);
   const anna = await member(browser, group.code, 'Анна');
   // Count the notes the music schedules: what a listener would hear, without a speaker.
   await anna.addInitScript(() => {
@@ -771,7 +758,7 @@ test('music plays while the words are answered, can be turned off, and stops at 
   };
 
   await openDeckTest(page);
-  await button(page, 'Тренировка').click();
+  await startTest(page);
   await expect(meaning(page)).toBeVisible();
   const music = page.getByRole('button', { name: 'Музыка' });
   await expect(music).toHaveAttribute('aria-pressed', 'true');
@@ -788,7 +775,11 @@ test('music plays while the words are answered, can be turned off, and stops at 
   await isSilent();
 
   // Off stays off in the next one, and is remembered on this device.
-  await button(page, 'Ещё раз').click();
+  await button(page, 'Готово').click();
+  await setOpen(false);
+  await setOpen(true); // a new opening, a new attempt
+  await openDeckTest(page);
+  await startTest(page);
   await expect(meaning(page)).toBeVisible();
   await page.getByRole('button', { name: 'Музыка' }).click();
   await expect(page.getByRole('button', { name: 'Музыка' })).toHaveAttribute('aria-pressed', 'false');

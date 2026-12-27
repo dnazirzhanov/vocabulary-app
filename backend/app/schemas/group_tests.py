@@ -91,8 +91,6 @@ class ResultRowOut(BaseModel):
     is_me: bool
     # None: not taken yet.
     score: ScoreOut | None
-    # Their latest finished practice, only for whoever sets the tests (ADR 0106).
-    practice: "AttemptSummaryOut | None" = None
 
 
 class MyTestOut(BaseModel):
@@ -198,20 +196,6 @@ class WordStateOut(BaseModel):
     answer: str | None
 
 
-class MemberAttemptOut(AttemptSummaryOut):
-    mistakes: list[MistakeOut]
-
-
-class MemberResultsOut(BaseModel):
-    """What one member did at a test, for whoever sets the tests (ADR 0106)."""
-
-    name: str
-    # Tests and practices they finished, newest first.
-    attempts: list[MemberAttemptOut]
-
-
 # Defined after the models that name them.
-ResultRowOut.model_rebuild()
-TestDetailOut.model_rebuild()
 MyTestOut.model_rebuild()
 TestAttemptOut.model_rebuild()
