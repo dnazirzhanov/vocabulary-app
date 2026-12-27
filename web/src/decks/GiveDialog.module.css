@@ -1,4 +1,4 @@
-/* «Дать группе» in a window: one list of my groups, as plain rows, with one action on each. */
+/* «Поделиться с группой» in a window: the groups that have the deck, then the others to tick. */
 .note {
   color: var(--color-text-muted);
 }
@@ -15,10 +15,10 @@
 
 .group {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
-  min-height: 64px;
+  column-gap: var(--space-3);
   padding: var(--space-2) 0;
 }
 
@@ -26,8 +26,45 @@
   border-top: 1px solid var(--color-border);
 }
 
-.about {
-  min-width: 0;
+.group .name {
+  flex: 1 1 100%;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* The groups that don't have it yet: ticked, one or several. */
+.choices {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 48px;
+  font-weight: var(--weight-strong);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.choice + .choice,
+.groups + .choices {
+  border-top: 1px solid var(--color-border);
+}
+
+.choice input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  accent-color: var(--color-primary-strong);
 }
 
 .name {
@@ -110,24 +147,25 @@
   height: 14px;
 }
 
-.toggle {
+.undo {
   flex: none;
   min-height: 44px;
-  padding: 0 var(--space-4);
-  border: var(--border-control) solid var(--color-option-edge-hover);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  color: var(--color-text);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
   font: inherit;
   font-weight: var(--weight-strong);
   cursor: pointer;
 }
 
-.toggle:hover:not(:disabled) {
+.undo:hover:not(:disabled) {
   background: var(--color-primary-tint);
+  color: var(--color-text);
 }
 
-.toggle:disabled,
+.undo:disabled,
 .clearDue:disabled {
   opacity: 0.6;
   cursor: default;

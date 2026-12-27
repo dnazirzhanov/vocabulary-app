@@ -41,8 +41,8 @@ function modes(state: SpellingState): { id: Choice; title: string; note: string;
 }
 
 /**
- * «Другие режимы»: today's words, the hard ones, a random draw, or every word of the deck (ADR
- * 0064), 5 to 30 at a time. The main
+ * «Другие режимы»: today's words, the hard ones, a random draw, 5 to 30 at a time; or
+ * every word of the deck (ADR 0064), all of them (ADR 0108). The main
  * button stays one tap on the deck's page; this is for when the learner wants something else.
  * Starting one replaces a spelling left unfinished (ADR 0050), so it says so.
  */
@@ -84,16 +84,20 @@ export function SpellingModes({
           </label>
         ))}
       </fieldset>
-      <p className={styles.label} id="spelling-size">
-        {t.howManyWords}
-      </p>
-      <div className={styles.sizes} role="group" aria-labelledby="spelling-size">
-        {SPELLING_SIZES.map((option) => (
-          <button key={option} type="button" aria-pressed={option === size} onClick={() => setSize(option)}>
-            {option}
-          </button>
-        ))}
-      </div>
+      {mode !== 'all' && (
+        <>
+          <p className={styles.label} id="spelling-size">
+            {t.howManyWords}
+          </p>
+          <div className={styles.sizes} role="group" aria-labelledby="spelling-size">
+            {SPELLING_SIZES.map((option) => (
+              <button key={option} type="button" aria-pressed={option === size} onClick={() => setSize(option)}>
+                {option}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       {state.paused && <p className={styles.note}>{t.theUnfinishedSpellingWillCloseWhat}</p>}
       {error && (
         <p className={styles.error} role="alert">
@@ -106,7 +110,7 @@ export function SpellingModes({
         aria-busy={busy}
         onClick={() => run(() => onStart(mode, size))}
       >
-        {busy ? t.loading : t.start(wordsLabel(Math.min(size, chosen.count)))}
+        {busy ? t.loading : t.start(wordsLabel(mode === 'all' ? chosen.count : Math.min(size, chosen.count)))}
       </PrimaryButton>
     </Dialog>
   );

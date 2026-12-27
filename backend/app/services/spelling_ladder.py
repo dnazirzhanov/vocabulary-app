@@ -9,7 +9,7 @@ nothing, so climbing always takes separate days. Days are the scheduler's: from 
 Spelling is one deck's (ADR 0056): every set below is drawn from the words of the deck whose page
 the learner is on, never from their other decks. A word in two decks is on one ladder.
 
-A spelling session takes one of five sets of words, at most `size` of them:
+A spelling session takes one of five sets of words, at most `size` of them (`all` whole, ADR 0108):
 - `mix` (the main button): hard and climbing words that are due, then today's new words not yet
   spelled, the ones just learned first, then older words never spelled (ADR 0064). Only words a
   lesson has shown, or a group's test put on the ladder (ADR 0048);

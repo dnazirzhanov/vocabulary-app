@@ -8,7 +8,7 @@ import { reportError } from '../lib/report.ts';
 import { wordsLabel } from '../lib/pace.ts';
 import { deckStages } from '../lib/deckStages.ts';
 import { studyLabel } from '../lib/today.ts';
-import type { DeckStats, Pace, Session } from '../lib/types.ts';
+import type { AssignedGroup, DeckStats, GroupSummary, Pace, Session } from '../lib/types.ts';
 import { useAsyncAction } from '../lib/useAsyncAction.ts';
 import { SuggestionCard } from '../home/SuggestionCard.tsx';
 import { PausedSpelling } from '../spelling/PausedSpelling.tsx';
@@ -21,6 +21,7 @@ import { DeleteDeck } from './DeleteDeck.tsx';
 import { GiveButton } from './GiveButton.tsx';
 import { GiveDialog } from './GiveDialog.tsx';
 import { BackIcon, PencilIcon } from '../ui/icons.tsx';
+import { LinkButton } from '../ui/LinkButton.tsx';
 import { PrimaryButton } from '../ui/PrimaryButton.tsx';
 import styles from './DeckScreen.module.css';
 import { t } from '../i18n/index.ts';
@@ -34,9 +35,9 @@ type Loaded = {
   pace: Pace | null;
   /** Today in the deck as this device plans it (with or without a connection). */
   today: DayPlan | null;
-  /** I own a group, so I can give this deck to it; `given`: the groups that have it (ADR 0036). */
-  canGive: boolean;
-  given: { name: string }[];
+  /** My groups I can share this deck with; `given`: those that have it (ADR 0036). */
+  groups: GroupSummary[];
+  given: AssignedGroup[];
 };
 
 interface DeckScreenProps {
@@ -115,20 +116,20 @@ export function DeckScreen({ deckId, backLabel, onBack, onSession, onWords, onAd
               : server;
           // Giving a deck to a group is for a group's owner (ADR 0036): one I wrote, or a course
           // level to study with friends (ADR 0065).
-          const canGive =
+          const groups =
             stats.is_mine || stats.kind === 'course'
               ? await api.groups().then(
-                  (groups) => groups.some((group) => group.can.includes('give_decks')),
-                  () => false,
+                  (all) => all.filter((group) => group.can.includes('give_decks')),
+                  () => [],
                 )
-              : false;
-          const given = canGive
+              : [];
+          const given = groups.length
             ? await api.teacherDeck(deckId).then(
                 (deck) => deck.groups,
                 () => [],
               )
             : [];
-          setLoaded({ stats, active: active.session, pace, today, canGive, given });
+          setLoaded({ stats, active: active.session, pace, today, groups, given });
         })
         .catch((caught: unknown) => setLoadError(describeError(caught))),
     [deckId],
@@ -161,7 +162,9 @@ export function DeckScreen({ deckId, backLabel, onBack, onSession, onWords, onAd
     );
   }
 
-  const { stats, active, pace, today, canGive, given } = loaded;
+  const { stats, active, pace, today, groups, given } = loaded;
+  // In one group: its link at once. In none or several, the window says which group it is for.
+  const linkCode = given.length === 1 ? groups.find((group) => group.id === given[0].id)?.invite_code : undefined;
   const due = stats.learning_count + stats.review_count;
   // An unfinished lesson in this deck is resumed here; one in another deck is set aside when this
   // one starts (ADR 0035). An unfinished spelling waits beside it, on its own card (ADR 0026).
@@ -266,9 +269,17 @@ export function DeckScreen({ deckId, backLabel, onBack, onSession, onWords, onAd
               </div>
             )}
             {/* The same labelled button as on the editor's card (ADR 0036). */}
-            {!renaming && canGive && stats.word_count > 0 && (
+            {!renaming && groups.length > 0 && stats.word_count > 0 && (
               <div className={styles.giveRow}>
                 <GiveButton groups={given} onClick={() => setGiving(true)} />
+                {linkCode && (
+                  <LinkButton
+                    code={linkCode}
+                    target={{ kind: 'deck', deckId }}
+                    title={stats.title}
+                    label={t.deckLink(stats.title)}
+                  />
+                )}
               </div>
             )}
           </div>
@@ -346,7 +357,8 @@ export function DeckScreen({ deckId, backLabel, onBack, onSession, onWords, onAd
               />
             )}
             {/* A group's test can make words hard before any lesson meets one (ADR 0048). */}
-            {(spelling.met > 0 || spelling.hard > 0) && (
+            {/* Before a first lesson too: «Все слова» needs none (ADR 0108). */}
+            {(spelling.met > 0 || spelling.hard > 0 || (spelling.words > 0 && !stats.locked)) && (
               <ListRow
                 label={mainSpelling ? t.spellingOtherModes : t.spellingTitle}
                 ariaLabel={mainSpelling ? t.spellingOtherModes : t.spellingTitle}

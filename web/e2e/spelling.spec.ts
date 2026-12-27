@@ -214,19 +214,45 @@ test('«Все слова колоды» spells words not studied yet, and missi
   await expect(all).toBeEnabled();
   await expect(dialog).toContainText('Все 100\u00a0слов — и те, что вы ещё не учили');
   await all.check();
-  await dialog.getByRole('button', { name: 'Начать · 10 слов' }).click();
+  // All of them: no number to choose (ADR 0108).
+  await expect(dialog.getByRole('group', { name: 'Сколько слов' })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Начать · 100 слов' }).click();
   // The deck's order: the five studied, then five never shown in a lesson.
   for (let index = 0; index < 5; index += 1) await spell(page);
   await expect(page.locator('[data-spelling] h1')).toHaveText('деньги'); // money: not studied
   // Built wrong from the card's own tiles: each word backwards.
   for (const word of ['money', 'city', 'wait', 'busy', 'morning']) await spellOne(page, [...word].reverse().join(''));
-  await finishSession(page);
+  // An eleventh: it doesn't stop at ten.
+  await expect(page.locator('[data-spelling] h1')).toBeVisible();
+  await page.getByRole('button', { name: 'Выйти из урока' }).click();
 
   // The misses were practice: nothing is hard, and the main button has nothing new to offer.
-  await button(page, 'На главную').click();
   await expect(page.getByRole('button', { name: /^Правописание · \d/ })).toHaveCount(0);
-  await button(page, 'Правописание').click(); // with nothing for the main button, only the modes
+  await button(page, 'Правописание: другие режимы').click();
   await expect(dialog.getByRole('radio', { name: /Трудные/ })).toBeDisabled();
+});
+
+test('a new deck, not studied yet, is spelled whole from «Все слова колоды»', async ({ page, context }) => {
+  // The owner, 27 December 2026: «all words mode is not working». Nothing led to it here.
+  const words = ['drought', 'harvest', 'lantern', 'meadow', 'orchard', 'pebble', 'quarrel', 'ribbon'];
+  words.push('setback', 'bargain', 'thunder', 'whisper');
+  const deck = await (await context.request.post('/api/decks', { data: { title: 'Unit 4' } })).json();
+  for (const headword of words) {
+    const data = { headword, translation: `перевод ${headword}`, pos: 'noun', example: `A ${headword}.` };
+    expect((await context.request.post(`/api/decks/${deck.id}/words`, { data })).ok()).toBe(true);
+  }
+  await page.goto('/');
+  await page.getByRole('button', { name: /^Unit 4/ }).click();
+  await button(page, 'Правописание').click();
+  const dialog = page.getByRole('dialog', { name: 'Правописание' });
+  // The only set there is before a first lesson, so it is chosen already.
+  await expect(dialog.getByRole('radio', { name: /Все слова колоды/ })).toBeChecked();
+  await dialog.getByRole('button', { name: 'Начать · 12 слов' }).click();
+  for (const word of words) {
+    await expect(page.locator('[data-spelling] h1')).toHaveText(`перевод ${word}`);
+    await spellOne(page, word);
+  }
+  await expect(button(page, 'На главную')).toBeVisible();
 });
 
 /** Builds the current spelling card from a keyboard and moves on. */

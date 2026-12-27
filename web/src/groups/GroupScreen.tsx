@@ -7,7 +7,9 @@ import { DayDots } from '../promise/DayDots.tsx';
 import { BackIcon, ForwardIcon, HelpIcon } from '../ui/icons.tsx';
 import { Dialog } from '../ui/Dialog.tsx';
 import { PrimaryButton } from '../ui/PrimaryButton.tsx';
-import { GroupDecks } from '../decks/GroupDecks.tsx';
+import { byDeadline } from '../decks/GroupDecks.tsx';
+import { dueLabel } from '../lib/deadline.ts';
+import { ask, recall, remember } from '../local/shown.ts';
 import { DeleteGroup } from './DeleteGroup.tsx';
 import { GroupTasks } from './GroupTasks.tsx';
 import type { TaskLink } from '../planner/api.ts';
@@ -23,9 +25,8 @@ interface GroupScreenProps {
   groupId: string;
   /** Open the invitation straight away: the group has just been created. */
   inviteOnOpen?: boolean;
-  /** The author opens their deck, given to this group, in the editor (ADR 0019). */
-  onOpenDeck: (deckId: string) => void;
-  /** A member opens a deck with a deadline to study it. */
+  /** The group's decks with their deadlines (ADR 0108). */
+  onDecks: () => void;
   /** The group's spelling tests (ADR 0046). */
   onTests: () => void;
   onBack: () => void;
@@ -43,13 +44,13 @@ interface GroupScreenProps {
 export function GroupScreen({
   groupId,
   inviteOnOpen = false,
-  onOpenDeck,
+  onDecks,
   onTests,
   onBack,
   onLeft,
   onOpenLink,
 }: GroupScreenProps) {
-  const [board, setBoard] = useState<Board | null>(null);
+  const [board, setBoard] = useState<Board | null>(() => recall<Board>(`board:${groupId}`) ?? null);
   const [error, setError] = useState<string | null>(null);
   const [inviting, setInviting] = useState(inviteOnOpen);
   const [person, setPerson] = useState<BoardRow | null>(null);
@@ -57,7 +58,11 @@ export function GroupScreen({
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   const load = useCallback(
-    () => api.board(groupId, 'week').then(setBoard, (caught: unknown) => setError(describeError(caught))),
+    () =>
+      ask(`board:${groupId}`, () => api.board(groupId, 'week')).then(setBoard, (caught: unknown) => {
+        // What it showed last stays while the server can't be reached.
+        if (!recall(`board:${groupId}`)) setError(describeError(caught));
+      }),
     [groupId],
   );
   useEffect(() => {
@@ -89,8 +94,10 @@ export function GroupScreen({
   }
 
   const { group } = board;
-  const showFold =
-    board.assignments.length > 0 || group.can.includes('give_decks') || group.can.includes('delete_group');
+  const nearest = byDeadline(board.assignments).find((deck) => deck.due_on && deck.due_on >= board.today);
+  // Renamed, or its link made anew: kept so, for the screens opened from here.
+  const setGroup = (changed: Partial<Group>) =>
+    setBoard((now) => now && remember(`board:${groupId}`, { ...now, group: { ...now.group, ...changed } }));
 
   return (
     <div className={shared.screen}>
@@ -101,13 +108,25 @@ export function GroupScreen({
       </header>
       <main className={shared.main}>
         <div className={`${shared.column} ${styles.page}`}>
-          <GroupTitle
-            group={group}
-            headingRef={headingRef}
-            onInvite={() => setInviting(true)}
-            onRenamed={(renamed) => setBoard((current) => current && { ...current, group: renamed })}
-          />
+          <GroupTitle group={group} headingRef={headingRef} onInvite={() => setInviting(true)} onRenamed={setGroup} />
 
+          {(board.assignments.length > 0 || group.can.includes('give_decks')) && (
+            <button type="button" className={styles.testsRow} onClick={onDecks}>
+              <span>
+                <strong>
+                  {t.theGroupSDecks}
+                  {board.assignments.length > 0 && ` · ${board.assignments.length}`}
+                </strong>
+                {nearest && (
+                  <small>
+                    {/* The date first: a long name is what gets cut off on a phone. */}
+                    {t.by(dueLabel(nearest.due_on!))} · {nearest.title}
+                  </small>
+                )}
+              </span>
+              <ForwardIcon aria-hidden="true" />
+            </button>
+          )}
           {(board.has_tests || (board.assignments.length > 0 && group.can.includes('manage_tests'))) && (
             <button type="button" className={styles.testsRow} onClick={onTests}>
               <span>
@@ -142,11 +161,10 @@ export function GroupScreen({
             <Report rows={board.rows} onOpen={setPerson} />
           </section>
 
-          {showFold && (
+          {group.can.includes('delete_group') && (
             <details className={styles.manage}>
               <summary>{t.groupSettings}</summary>
               <div className={styles.manageBody}>
-                <GroupDecks board={board} onOpenDeck={onOpenDeck} onChanged={() => void load()} />
                 <DeleteGroup group={group} onDeleted={onLeft} />
               </div>
             </details>
@@ -163,8 +181,7 @@ export function GroupScreen({
           group.can.includes('reset_invite')
             ? {
                 groupId: group.id,
-                onReset: (code) =>
-                  setBoard((current) => current && { ...current, group: { ...current.group, invite_code: code } }),
+                onReset: (code) => setGroup({ invite_code: code }),
               }
             : undefined
         }

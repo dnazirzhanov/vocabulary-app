@@ -5,14 +5,17 @@ import type { Group, TeacherDeck } from '../lib/types.ts';
 import { useAsyncAction } from '../lib/useAsyncAction.ts';
 import { Dialog } from '../ui/Dialog.tsx';
 import { CheckIcon, CloseIcon } from '../ui/icons.tsx';
+import { LinkButton } from '../ui/LinkButton.tsx';
+import { PrimaryButton } from '../ui/PrimaryButton.tsx';
 import styles from './GiveDialog.module.css';
 import { t } from '../i18n/index.ts';
 
 /**
- * «Дать группе» in a window (ADR 0036, 0049): one list of my groups, each saying whether it has the
- * deck and by when, with one thing to do beside it, in the same place: «Дать», then «Отменить».
- * Undoing and giving again leaves everything as it was, so neither needs asking about. It loads the deck and my groups itself, so the
- * deck editor and a deck's own page open it the same way, and tells its opener when the deck changes.
+ * «Поделиться с группой» in a window (ADR 0036, 0049, 0108): the groups that have the deck, each with
+ * its deadline, its link and «Отменить»; below them the others, to tick one or several and share at
+ * once. Undoing and sharing again leaves everything as it was, so neither needs asking about. It
+ * loads the deck and my groups itself, so the deck editor and a deck's own page open it the same
+ * way, and tells its opener when the deck changes.
  */
 export function GiveDialog({
   deckId,
@@ -26,6 +29,9 @@ export function GiveDialog({
   const [deck, setDeck] = useState<TeacherDeck | null>(null);
   const [owned, setOwned] = useState<Group[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // Null until one is ticked: my only group needs no choosing.
+  const [ticked, setTicked] = useState<ReadonlySet<string> | null>(null);
+  const [due, setDueForChosen] = useState<string | null>(null);
   const { run, busy, error } = useAsyncAction();
 
   useEffect(() => {
@@ -49,8 +55,25 @@ export function GiveDialog({
     setDeck(next);
     onChanged?.(next);
   };
-  const setDue = (groupId: string, due: string | null) =>
-    run(async () => show(await api.setDeckDue(groupId, deckId, due)));
+  const setDue = (groupId: string, day: string | null) =>
+    run(async () => show(await api.setDeckDue(groupId, deckId, day)));
+
+  const has = (group: Group) => deck?.groups.find((item) => item.id === group.id);
+  const without = (owned ?? []).filter((group) => !has(group));
+  const chosen = without.filter((group) => (ticked ? ticked.has(group.id) : owned?.length === 1));
+  const toggle = (id: string) =>
+    setTicked((now) => {
+      const next = new Set(now ?? chosen.map((group) => group.id));
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  const share = () =>
+    run(async () => {
+      // One after another, each shown as it is done: if one fails, the rest stay ticked.
+      for (const group of chosen) show(await api.giveDeck(deckId, group.id, due));
+      setTicked(null);
+      setDueForChosen(null);
+    });
 
   return (
     <Dialog open onClose={onClose} title={t.giveToAGroup}>
@@ -65,55 +88,87 @@ export function GiveDialog({
       ) : owned.length === 0 ? (
         <p className={styles.note}>{t.firstCreateAGroupInThe}</p>
       ) : (
-        <ul className={styles.groups}>
-          {owned.map((group) => {
-            const given = deck.groups.find((item) => item.id === group.id);
-            return (
-              <li key={group.id} className={styles.group} data-given={given ? '' : undefined}>
-                <div className={styles.about}>
-                  <p className={styles.name}>
-                    {given && <CheckIcon aria-hidden="true" />}
-                    {group.name}
-                  </p>
-                  {given && (
+        <>
+          {without.length < owned.length && (
+            <ul className={styles.groups}>
+              {owned.map((group) => {
+                const given = has(group);
+                if (!given) return null;
+                return (
+                  <li key={group.id} className={styles.group} data-given="">
+                    <p className={styles.name}>
+                      <CheckIcon aria-hidden="true" />
+                      {group.name}
+                    </p>
                     <DueDate
-                      groupName={group.name}
+                      label={t.deadlineForTheGroup(group.name)}
+                      clearLabel={t.removeTheDeadlineForTheGroup(group.name)}
                       due={given.due_on ?? null}
                       disabled={busy}
-                      onChange={(due) => void setDue(group.id, due)}
+                      onChange={(day) => void setDue(group.id, day)}
                     />
-                  )}
-                </div>
-                {given ? (
-                  <button
-                    type="button"
-                    className={styles.toggle}
-                    disabled={busy}
-                    aria-label={t.undoForTheGroup(group.name)}
-                    onClick={() =>
-                      run(async () => {
-                        await api.takeBackDeck(group.id, deckId);
-                        show(await api.teacherDeck(deckId));
-                      })
-                    }
-                  >
-                    {t.undo}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className={styles.toggle}
-                    disabled={busy}
-                    aria-label={t.giveToTheGroup(group.name)}
-                    onClick={() => run(async () => show(await api.giveDeck(deckId, group.id, null)))}
-                  >
-                    {t.give}
-                  </button>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+                    <div className={styles.actions}>
+                      <LinkButton
+                        code={group.invite_code}
+                        target={{ kind: 'deck', deckId }}
+                        title={deck.title}
+                        label={t.deckLinkForTheGroup(group.name)}
+                      />
+                      <button
+                        type="button"
+                        className={styles.undo}
+                        disabled={busy}
+                        aria-label={t.undoForTheGroup(group.name)}
+                        onClick={() =>
+                          run(async () => {
+                            await api.takeBackDeck(group.id, deckId);
+                            show(await api.teacherDeck(deckId));
+                          })
+                        }
+                      >
+                        {t.undo}
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {without.length > 0 && (
+            <>
+              <fieldset className={styles.choices}>
+                <legend className="visually-hidden">{t.groupsLabel}</legend>
+                {without.map((group) => (
+                  <label key={group.id} className={styles.choice}>
+                    <input
+                      type="checkbox"
+                      checked={chosen.includes(group)}
+                      disabled={busy}
+                      onChange={() => toggle(group.id)}
+                    />
+                    <span>{group.name}</span>
+                  </label>
+                ))}
+              </fieldset>
+              <DueDate
+                label={t.deadlineForChosen}
+                clearLabel={t.removeTheDeadline}
+                due={due}
+                disabled={busy}
+                onChange={setDueForChosen}
+              />
+              <PrimaryButton
+                type="button"
+                disabled={busy || chosen.length === 0}
+                aria-busy={busy}
+                onClick={() => void share()}
+              >
+                {t.share}
+              </PrimaryButton>
+            </>
+          )}
+          <p className={styles.note}>{t.howTheLinkWorks}</p>
+        </>
       )}
       {error && (
         <p className={styles.problem} role="alert">
@@ -129,12 +184,13 @@ export function GiveDialog({
  * time it is only read. The real date input lies over the words, so the phone's own picker opens.
  */
 function DueDate(props: {
-  groupName: string;
+  label: string;
+  clearLabel: string;
   due: string | null;
   disabled: boolean;
   onChange: (due: string | null) => void;
 }) {
-  const { groupName, due, disabled, onChange } = props;
+  const { label, clearLabel, due, disabled, onChange } = props;
   // Desktop browsers open the picker only from their own small icon; this makes the whole line do it.
   const openPicker = (event: MouseEvent<HTMLInputElement>) => {
     try {
@@ -149,7 +205,7 @@ function DueDate(props: {
         {due ? t.by(dueLabel(due)) : t.setADeadline}
         <input
           type="date"
-          aria-label={t.deadlineForTheGroup(groupName)}
+          aria-label={label}
           min={localToday()}
           value={due ?? ''}
           disabled={disabled}
@@ -162,7 +218,7 @@ function DueDate(props: {
           type="button"
           className={styles.clearDue}
           disabled={disabled}
-          aria-label={t.removeTheDeadlineForTheGroup(groupName)}
+          aria-label={clearLabel}
           onClick={() => onChange(null)}
         >
           <CloseIcon aria-hidden="true" />

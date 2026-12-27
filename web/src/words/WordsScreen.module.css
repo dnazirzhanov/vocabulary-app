@@ -57,7 +57,7 @@
   outline: none;
 }
 
-/* The same small outline button as «Дать группе» under a deck's title (ADR 0036). */
+/* The same small outline button as «Поделиться с группой» under a deck's title (ADR 0036). */
 .edit {
   display: inline-flex;
   align-items: center;

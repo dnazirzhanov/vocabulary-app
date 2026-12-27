@@ -482,7 +482,8 @@ export const study = {
     return begin(
       deckId,
       'spelling',
-      (state, moment) => planSpelling(state, deckId, mode, size, moment, Math.random),
+      // «Все слова» is all of them (ADR 0108); a number is for the other sets.
+      (state, moment) => planSpelling(state, deckId, mode, mode === 'all' ? Infinity : size, moment, Math.random),
       // Resumed unless new words were met in the deck since it was left: then afresh, with them
       // first (ADR 0064). The deck's page says the same (pausedSpelling).
       (open, learner) => mode === 'mix' && pausedSpelling(learner, new Map([[open.id, open]]), deckId) !== null,

@@ -168,11 +168,12 @@ test('the owner removes a deck from the group page, after being asked, and a mem
   const anna = await member(browser, group.invite_code, 'Анна', 'anna');
   const annaPage = await anna.newPage();
   await openGroup(annaPage);
-  await annaPage.getByText('Управление группой').click();
+  await annaPage.getByRole('button', { name: /^Колоды группы/ }).click();
+  await expect(annaPage.getByRole('button', { name: /^Unit 4/ })).toBeVisible();
   await expect(annaPage.getByRole('button', { name: /^Убрать/ })).toHaveCount(0);
 
   await openGroup(page);
-  await page.getByText('Управление группой').click();
+  await page.getByRole('button', { name: /^Колоды группы/ }).click();
   await page.getByRole('button', { name: 'Убрать «Unit 4» из группы' }).click();
   const asked = page.getByRole('dialog', { name: 'Убрать «Unit 4»?' });
   await expect(asked.getByRole('button', { name: 'Отмена' })).toBeFocused();
@@ -182,7 +183,8 @@ test('the owner removes a deck from the group page, after being asked, and a mem
   await page.getByRole('button', { name: 'Убрать «Unit 4» из группы' }).click();
   await asked.getByRole('button', { name: 'Убрать из группы' }).click();
   await expect(asked).toHaveCount(0);
-  await expect(page.getByText('Колоды группы')).toHaveCount(0);
+  await expect(page.getByText(/^Колод пока нет/)).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Unit 4/ })).toHaveCount(0);
 
   await annaPage.reload();
   const library = await (await anna.request.get('/api/decks/library')).json();

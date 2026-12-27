@@ -471,7 +471,7 @@ test('a video YouTube won’t show here is said plainly', async ({ page }) => {
   await expect(page.getByRole('alert')).toContainText('Это видео нельзя показать здесь');
 });
 
-test('the group’s owner gives an exercise with «Дать группе»; a member opens it from the task', async ({
+test('the group’s owner gives an exercise with «Поделиться с группой»; a member opens it from the task', async ({
   page,
   context,
   browser,
@@ -503,14 +503,14 @@ test('the group’s owner gives an exercise with «Дать группе»; a me
   await masha.request.patch('/api/me', { data: { daily_target_words: 5, study_days_per_week: 6 } });
   await (await named(masha, 'Маша')).request.post(`/api/groups/join/${group.invite_code}`);
 
-  // The owner, on the exercise: «Дать группе», every day.
+  // The owner, on the exercise: «Поделиться с группой», every day.
   await openShadowing(page);
   await page.getByRole('button', { name: /^Food talk/ }).click();
-  await page.getByRole('button', { name: 'Дать группе' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Дать группе «Food talk»' });
+  await page.getByRole('button', { name: 'Поделиться с группой' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Поделиться с группой: «Food talk»' });
   await dialog.getByRole('radio', { name: 'Каждый день' }).check();
   await expect(dialog.getByRole('textbox', { name: 'Название' })).toHaveValue('Шэдоуинг: Food talk');
-  await dialog.getByRole('button', { name: 'Дать', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Поделиться', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Задание в «7Б»' })).toBeVisible();
 
   // The member: the task in «Планы», its material opens the exercise.
@@ -525,7 +525,7 @@ test('the group’s owner gives an exercise with «Дать группе»; a me
   await view.getByRole('button', { name: 'Открыть' }).click();
   await expect(mashaPage.getByText('Предложение 1 из 2').first()).toBeVisible();
   // Not hers to give.
-  await expect(mashaPage.getByRole('button', { name: 'Дать группе' })).toHaveCount(0);
+  await expect(mashaPage.getByRole('button', { name: 'Поделиться с группой' })).toHaveCount(0);
   expect(exercise.id).toBeTruthy();
   await masha.close();
 });
@@ -552,13 +552,13 @@ test('an exercise goes to several groups at once', async ({ page, context }) => 
 
   await openShadowing(page);
   await page.getByRole('button', { name: /^Food talk/ }).click();
-  await page.getByRole('button', { name: 'Дать группе' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Дать группе «Food talk»' });
+  await page.getByRole('button', { name: 'Поделиться с группой' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Поделиться с группой: «Food talk»' });
   // Nothing ticked while there is more than one group: both are ticked.
-  await expect(dialog.getByRole('button', { name: 'Дать', exact: true })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'Поделиться', exact: true })).toBeDisabled();
   await dialog.getByRole('checkbox', { name: '7Б' }).check();
   await dialog.getByRole('checkbox', { name: '8А' }).check();
-  await dialog.getByRole('button', { name: 'Дать', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Поделиться', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Задания в группах «7Б», «8А»' })).toBeVisible();
   expect(new Set(made).size).toBe(2);
 });

@@ -542,7 +542,7 @@ export function Reader({
   assignmentId?: string;
   onBack: () => void;
   onStudy: (session: Session, deckId: string) => void;
-  /** «Дать группе» for this text. */
+  /** «Поделиться с группой» for this text. */
   onGive?: (articleId: string) => void;
   /** «Изменить вопросы» for a text of my own. */
   onEditQuestions?: (articleId: string) => void;

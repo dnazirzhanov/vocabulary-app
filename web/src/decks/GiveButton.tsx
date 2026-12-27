@@ -3,7 +3,7 @@ import styles from './GiveButton.module.css';
 import { t } from '../i18n/index.ts';
 
 /**
- * «Дать группе» as a small labelled button (ADR 0036), the same on the deck editor's «Новые
+ * «Поделиться с группой» as a small labelled button (ADR 0036), the same on the deck editor's «Новые
  * карточки» card and on a deck's own page: once the deck is given it says where, with a check.
  */
 export function GiveButton({ groups, onClick }: { groups: { name: string }[]; onClick: () => void }) {
