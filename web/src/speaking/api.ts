@@ -108,6 +108,8 @@ export interface SpeakingAssessment {
 export interface SpeakingSessionDetail extends SpeakingSession {
   audio: SpeakingAudioAsset | null;
   assessment: SpeakingAssessment | null;
+  /** It failed on our side and the recording is kept: `retrySession` assesses it again. */
+  can_retry?: boolean;
 }
 
 export class SpeakingApiError extends Error {
@@ -166,6 +168,11 @@ export function createSession(exerciseType: ExerciseType, questionId: string): P
 
 export function getSession(id: string): Promise<SpeakingSessionDetail> {
   return request<SpeakingSessionDetail>('GET', `/speaking/sessions/${id}`);
+}
+
+/** Assesses the same recording again, after a failure on our side (ADR 0102). */
+export function retrySession(id: string): Promise<SpeakingSessionDetail> {
+  return request<SpeakingSessionDetail>('POST', `/speaking/sessions/${id}/retry`);
 }
 
 /** The learner's own recording of one attempt, as a URL the player can use (revoke it when done). */

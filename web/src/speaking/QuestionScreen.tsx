@@ -88,9 +88,16 @@ export function QuestionScreen({ question, onRecord, onViewAttempt, onBack }: Qu
             {pendingAttempts.length > 0 && (
               <ul className={styles.list}>
                 {pendingAttempts.map((a) => (
-                  <li key={a.id} className={styles.attemptRow}>
-                    <span className={styles.attemptDate}>{formatDate(a.started_at)}</span>
-                    <span className={styles.pendingBadge}>{statusLabel(a.status)}</span>
+                  <li key={a.id} className={styles.attemptItem}>
+                    <button
+                      type="button"
+                      className={styles.attemptRow}
+                      onClick={() => void openAttempt(a.id)}
+                      disabled={a.status === 'created' || loadingId === a.id}
+                    >
+                      <span className={styles.attemptDate}>{formatDate(a.started_at)}</span>
+                      <span className={styles.pendingBadge}>{statusLabel(a.status)}</span>
+                    </button>
                   </li>
                 ))}
               </ul>

@@ -33,6 +33,7 @@ from app.models.speaking import (
 )
 from app.services.speaking import jobs as jobs_svc
 from app.services.speaking import questions as questions_svc
+from app.services.speaking import recovery
 from app.services.speaking.audio import AudioConversionError, to_wav_16k_mono
 from app.services.speaking.coherence import CoherenceError, CoherenceResult, assess_coherence
 from app.services.speaking.coherence import meets_minimum_evidence as coherence_min_evidence
@@ -147,6 +148,11 @@ def run_assess_job(
             transcript_result = cast("TranscriptResult", whisper_fut.result())
         except TranscriptionError as exc:
             transcript_error = f"transcription_failed:{exc.code}"
+            if exc.code in recovery.PASSING_CODES:
+                # Passes by itself: the queue retries the job with its backoff (ADR 0102).
+                if read_aloud_fut is not None:
+                    read_aloud_fut.cancel()
+                raise recovery.ServiceBusy(transcript_error) from exc
         except Exception as exc:
             transcript_error = f"transcription_error:{type(exc).__name__}"
 
