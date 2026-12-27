@@ -3,7 +3,7 @@ import { api, describeError } from '../lib/api.ts';
 import { clockText, scoreText, verdictText } from '../lib/groupTests.ts';
 import { wordsLabel } from '../lib/pace.ts';
 import { useAsyncAction } from '../lib/useAsyncAction.ts';
-import type { TestAttempt, TestAttemptKind, TestAttemptSummary, TestDetail, TestResultRow } from '../lib/types.ts';
+import type { TestAttempt, TestAttemptSummary, TestDetail, TestResultRow } from '../lib/types.ts';
 import { Dialog } from '../ui/Dialog.tsx';
 import { BackIcon } from '../ui/icons.tsx';
 import { PrimaryButton } from '../ui/PrimaryButton.tsx';
@@ -27,6 +27,7 @@ interface DeckTestScreenProps {
 /**
  * One deck's test (ADR 0046): one main action for where things stand, and below it who passed, who
  * didn't and who hasn't taken it yet, by name under the report's headings. Never ranked, nothing red.
+ * No practice here (ADR 0106): it was mistaken for the test. Spelling is practised on the deck's page.
  */
 export function DeckTestScreen({ groupId, deckId, onRun, onBack }: DeckTestScreenProps) {
   const [detail, setDetail] = useState<TestDetail | null>(null);
@@ -83,7 +84,7 @@ export function DeckTestScreen({ groupId, deckId, onRun, onBack }: DeckTestScree
   }
 
   const { test, mine, can_manage: manager } = detail;
-  const start = (kind: TestAttemptKind) => run(async () => onRun(await api.startTestAttempt(groupId, deckId, kind)));
+  const start = () => run(async () => onRun(await api.startTestAttempt(groupId, deckId, 'test')));
   const setOpen = (value: boolean) => run(async () => setDetail(await api.openTest(groupId, deckId, value)));
 
   const running = mine.state === 'running';
@@ -99,7 +100,7 @@ export function DeckTestScreen({ groupId, deckId, onRun, onBack }: DeckTestScree
     );
   } else if (running) {
     main = (
-      <PrimaryButton type="button" disabled={busy} onClick={() => void start('test')}>
+      <PrimaryButton type="button" disabled={busy} onClick={() => void start()}>
         {t.continueTheTest}
         {left !== null && ` · ${clockText(left)}`}
       </PrimaryButton>
@@ -154,9 +155,9 @@ export function DeckTestScreen({ groupId, deckId, onRun, onBack }: DeckTestScree
 
           <div className={styles.actions}>
             {main}
-            {test && !running && (
+            {test && !running && manager && (
               <div className={styles.quiet}>
-                {manager && !openIsMain && (
+                {!openIsMain && (
                   <button
                     type="button"
                     className={shared.linkButton}
@@ -167,19 +168,11 @@ export function DeckTestScreen({ groupId, deckId, onRun, onBack }: DeckTestScree
                   </button>
                 )}
                 {/* Closed first: other words erase results, which is no thing to do mid-test. */}
-                {manager && !test.is_open && (
+                {!test.is_open && (
                   <button type="button" className={shared.linkButton} onClick={() => setSetting(true)}>
                     {t.setUpTheTest}
                   </button>
                 )}
-                <button
-                  type="button"
-                  className={shared.linkButton}
-                  disabled={busy}
-                  onClick={() => void start('practice')}
-                >
-                  {mine.practice_attempt_id ? t.continuePractice : t.practice}
-                </button>
               </div>
             )}
             {error && (
@@ -207,7 +200,7 @@ export function DeckTestScreen({ groupId, deckId, onRun, onBack }: DeckTestScree
             type="button"
             onClick={() => {
               setStarting(false);
-              void start('test');
+              void start();
             }}
           >
             {t.startPlain}
@@ -232,7 +225,7 @@ export function DeckTestScreen({ groupId, deckId, onRun, onBack }: DeckTestScree
   );
 }
 
-/** Every attempt I finished, newest first: when, test or practice, the score; each opens its result. */
+/** Every attempt I finished, newest first: when, test or (from before ADR 0106) practice, the score; each opens its result. */
 function History(props: { attempts: TestAttemptSummary[]; busy: boolean; onOpen: (id: string) => void }) {
   const { attempts, busy, onOpen } = props;
   if (attempts.length === 0) return null;

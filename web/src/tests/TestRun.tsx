@@ -30,7 +30,7 @@ interface TestRunProps {
 }
 
 /**
- * Taking a test or a practice (ADR 0046, 0069): the lesson's screen and spelling card, one word at a
+ * Taking a test (ADR 0046, 0069): the lesson's screen and spelling card, one word at a
  * time in the order the server keeps, with nothing said about each until the end. Every word's card
  * arrives with the attempt, so «Назад», «Дальше» and «Пропустить» move at once, on the device, and
  * answers save behind them in order (`SaveQueue`); the tiles never wait for the network. After the
@@ -54,7 +54,6 @@ export function TestRun({ groupId, deckId, attemptId, initial, onDone }: TestRun
   const draft = useRef<string | null>(null);
   const askedAtZero = useRef(false);
 
-  // The attempt being taken: the one opened, or a new practice started from its result.
   const liveId = attempt?.id ?? attemptId;
   const queue = useMemo(
     () =>
@@ -189,32 +188,7 @@ export function TestRun({ groupId, deckId, attemptId, initial, onDone }: TestRun
     );
   }
   if (attempt.result) {
-    return (
-      <TestResult
-        attempt={attempt}
-        result={attempt.result}
-        busy={busy}
-        error={error}
-        onAgain={() => {
-          // A new practice: a new attempt, so a new screen (and a new queue) from its first word.
-          setBusy(true);
-          api.startTestAttempt(groupId, deckId, 'practice').then(
-            (next) => {
-              setBusy(false);
-              setAttempt(next);
-              setGiven(new Map());
-              setPosition(next.position ?? 0);
-              setChecking(false);
-            },
-            (caught: unknown) => {
-              setBusy(false);
-              setError(describeError(caught));
-            },
-          );
-        }}
-        onDone={onDone}
-      />
-    );
+    return <TestResult attempt={attempt} result={attempt.result} error={error} onDone={onDone} />;
   }
 
   const last = attempt.total - 1;
