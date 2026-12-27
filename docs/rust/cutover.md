@@ -10,11 +10,13 @@ Every command here is for the owner, or for an agent the owner has told to deplo
 ## 1. Shadow: real requests, no effect
 A second, private server answers copies of what learners ask, in a transaction that is always undone.
 ```sh
+# The Python app first, as in docs/deploy.md: the part that sends the copies is in it from this commit.
+fly deploy --config fly.toml --ha=false
 fly apps create slovar-shadow
 # The same secrets as slovar-kg (scripts/fly-secrets.sh asks for them; the app's name is its argument).
 scripts/fly-secrets.sh slovar-shadow
 # And the same choices of who sees what, or the answers differ for that reason alone:
-fly secrets set --app slovar-shadow READING_TESTERS=… SPEAKING_TESTERS=… WRITING_TESTERS=… CONTENT_EDITORS=… VAPID_PUBLIC_KEY=…
+fly secrets set --app slovar-shadow READING_TESTERS=… SPEAKING_TESTERS=… WRITING_TESTERS=… MENTOR_TESTERS=… CONTENT_EDITORS=… VAPID_PUBLIC_KEY=…
 fly deploy --config server/fly.shadow.toml --ha=false
 fly secrets set SHADOW_URL=http://slovar-shadow.internal:8000 --app slovar-kg   # restarts the Python app
 ```

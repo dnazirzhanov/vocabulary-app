@@ -13,6 +13,7 @@ import {
   removeExercise,
 } from './api.ts';
 import { clock } from './oneAtATime.ts';
+import { ask, recall, remember, warm } from '../local/shown.ts';
 import styles from './ShadowingHome.module.css';
 import { levelName } from './levels.ts';
 
@@ -23,33 +24,48 @@ interface ShadowingHomeProps {
   onBack: () => void;
 }
 
+const EXERCISES = 'shadowing:exercises';
+const STATUSES = 'shadowing:statuses';
+
+async function statusesOf(exercises: ShadowingExercise[]): Promise<Record<string, ExerciseStatus>> {
+  const settled = await Promise.allSettled(
+    exercises.map((ex) => getExerciseAttempts(ex.id).then((s) => [ex.id, s] as const)),
+  );
+  const map: Record<string, ExerciseStatus> = {};
+  for (const r of settled) if (r.status === 'fulfilled') map[r.value[0]] = r.value[1];
+  return map;
+}
+
+/** Asked for once the app has opened, so «Шэдоуинг» opens with its ticks (ADR 0107). */
+export const warmShadowing = () =>
+  warm(EXERCISES, listExercises).then(() => {
+    const exercises = recall<ShadowingExercise[]>(EXERCISES);
+    return exercises && warm(STATUSES, () => statusesOf(exercises));
+  });
+
 /**
  * «Из YouTube» first, then my own exercises (with the video's picture), then the ready-made ones
  * and those my groups' tasks give me. A tick once one is done.
  */
 export function ShadowingHome({ onSelectExercise, onNew, onBack }: ShadowingHomeProps) {
-  const [exercises, setExercises] = useState<ShadowingExercise[] | null>(null);
-  const [statuses, setStatuses] = useState<Record<string, ExerciseStatus>>({});
+  // What it showed last, at once (ADR 0107); the server's answers replace it a moment later.
+  const [exercises, setExercises] = useState<ShadowingExercise[] | null>(() => recall(EXERCISES) ?? null);
+  const [statuses, setStatuses] = useState<Record<string, ExerciseStatus>>(() => recall(STATUSES) ?? {});
   const [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<ShadowingExercise | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(() => {
     let cancelled = false;
-    listExercises()
+    ask(EXERCISES, listExercises)
       .then(async (exs) => {
         if (cancelled) return;
         setExercises(exs);
-        const settled = await Promise.allSettled(
-          exs.map((ex) => getExerciseAttempts(ex.id).then((s) => [ex.id, s] as const)),
-        );
-        if (cancelled) return;
-        const map: Record<string, ExerciseStatus> = {};
-        for (const r of settled) if (r.status === 'fulfilled') map[r.value[0]] = r.value[1];
-        setStatuses(map);
+        const map = await ask(STATUSES, () => statusesOf(exs));
+        if (!cancelled) setStatuses(map);
       })
       .catch(() => {
-        if (!cancelled) setError(t.shadowingLoadError);
+        if (!cancelled && !recall(EXERCISES)) setError(t.shadowingLoadError);
       });
     return () => {
       cancelled = true;
@@ -62,7 +78,13 @@ export function ShadowingHome({ onSelectExercise, onNew, onBack }: ShadowingHome
     setBusy(true);
     try {
       await removeExercise(removing.id);
-      setExercises((all) => (all ?? []).filter((e) => e.id !== removing.id));
+      // Coming back must not show it again for a moment.
+      setExercises(
+        remember(
+          EXERCISES,
+          (exercises ?? []).filter((e) => e.id !== removing.id),
+        ),
+      );
     } catch (caught) {
       setError(describeError(caught));
     } finally {

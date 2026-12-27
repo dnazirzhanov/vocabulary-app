@@ -193,13 +193,14 @@ test.describe('a tester', () => {
     await expect(page.getByRole('button', { name: 'Выделения и заметки: 0' })).toBeVisible();
   });
 
-  test('home loads nothing of Reading Mode; the reader loads its font only when opened', async ({ page }) => {
+  test('home opens without Reading Mode, which comes once home is on screen (ADR 0107)', async ({ page }) => {
     const requests: string[] = [];
     page.on('request', (request) => requests.push(request.url()));
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1, name: 'Мои колоды' })).toBeVisible();
-    await page.waitForLoadState('networkidle');
+    // Opening home waited for none of it; then the quiet-time warm-up fetches it, so «Чтение» opens at once.
     expect(requests.filter((url) => /\/reading\/|literata|ReadingScreens/i.test(url))).toEqual([]);
+    await page.waitForLoadState('networkidle');
     await tab(page).click();
     await topic(page, 'Культура').click();
     await page.getByRole('button', { name: /^Tea/ }).click();

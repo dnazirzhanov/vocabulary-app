@@ -7,6 +7,7 @@ import { partOfSpeech } from '../lib/partOfSpeech.ts';
 import type { OwnReadings, ReadingAssignment, Session } from '../lib/types.ts';
 import type { AccountDb, LocalCard } from '../local/db.ts';
 import { localDb, withSnapshot } from '../local/session.ts';
+import { ask, recall, warm } from '../local/shown.ts';
 import { dueLabel } from '../lib/deadline.ts';
 import { syncSoon, useLocalVersion } from '../local/sync.ts';
 import { study } from '../study/device.ts';
@@ -108,6 +109,20 @@ interface Section {
  * one shows them (five, then «Показать ещё»). The level switch narrows everything. «Свой текст»
  * at the end adds one of my own.
  */
+const INDEX = 'reading:index';
+const OWN = 'readings'; // withSnapshot's key, remembered with it
+const ANSWERED = 'reading:answered';
+const GIVEN = 'reading-assignments';
+
+/** Asked for once the app has opened, so «Чтение» opens with it (ADR 0107). */
+export const warmReading = () =>
+  Promise.all([
+    warm(INDEX, loadIndex),
+    warm(OWN, loadOwn),
+    warm(ANSWERED, loadAnswerCounts),
+    warm(GIVEN, () => withSnapshot(GIVEN, api.readingAssignments).then(({ value }) => value)),
+  ]);
+
 export function Library({
   account,
   onOpen,
@@ -117,10 +132,11 @@ export function Library({
   onOpen: (id: string, assignmentId?: string) => void;
   onAddText: (categoryId: string | null) => void;
 }) {
-  const [cards, setCards] = useState<ArticleCard[] | null>(null);
-  const [own, setOwn] = useState<OwnReadings | null>(null);
-  const [answered, setAnswered] = useState<Record<string, number>>({});
-  const [given, setGiven] = useState<ReadingAssignment[]>([]);
+  // What it showed last, at once (ADR 0107); the server's answers replace it a moment later.
+  const [cards, setCards] = useState<ArticleCard[] | null>(() => recall<ArticleCard[]>(INDEX) ?? null);
+  const [own, setOwn] = useState<OwnReadings | null>(() => recall<OwnReadings>(OWN) ?? null);
+  const [answered, setAnswered] = useState<Record<string, number>>(() => recall(ANSWERED) ?? {});
+  const [given, setGiven] = useState<ReadingAssignment[]>(() => recall<ReadingAssignment[]>(GIVEN) ?? []);
   const [failed, setFailed] = useState(false);
   const [level, setLevel] = useState<Level | null>(null);
   const [open, setOpen] = useState<string | null>(lastOpen);
@@ -128,12 +144,12 @@ export function Library({
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
   const progress = useMemo(() => readProgress(account), [account]);
   const load = useCallback(() => {
-    loadIndex().then(setCards, () => setFailed(true));
+    ask(INDEX, loadIndex).then(setCards, () => setFailed(!recall(INDEX)));
     // Mine are a bonus to the library: without them (offline, never loaded), it still shows.
-    loadOwn().then(setOwn, () => setOwn({ categories: [], readings: [] }));
-    void loadAnswerCounts().then(setAnswered);
+    ask(OWN, loadOwn).then(setOwn, () => setOwn((shown) => shown ?? { categories: [], readings: [] }));
+    void ask(ANSWERED, loadAnswerCounts).then(setAnswered);
     // Readings given to my groups; without a connection, as last seen.
-    void withSnapshot('reading-assignments', api.readingAssignments).then(
+    void withSnapshot(GIVEN, api.readingAssignments).then(
       ({ value }) => setGiven(value),
       () => undefined,
     );

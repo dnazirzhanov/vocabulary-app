@@ -1,7 +1,10 @@
 /** Loads «Учёба на сегодня» (ADR 0087) from what the app keeps: works offline too. */
 import { api } from '../lib/api.ts';
 import type { Deck, Library } from '../lib/types.ts';
-import { withSnapshot } from '../local/session.ts';
+import { localDb, withSnapshot } from '../local/session.ts';
+import { readSnapshot } from '../local/db.ts';
+import { recall, remember } from '../local/shown.ts';
+import { localEdits } from '../local/sync.ts';
 import { study } from '../study/device.ts';
 import { studyToday, withSeen, type StudyItem } from './studyPlan.ts';
 import { localToday } from './dates.ts';
@@ -35,10 +38,54 @@ function keepSeen(day: string, seen: Record<string, StudyItem>) {
 /** Today's study list with what was finished today ticked (ADR 0089); `fresh`: just finished. */
 export async function loadStudyDay(): Promise<{ items: StudyItem[]; fresh: string[] }> {
   const day = localToday();
+  const at = localEdits();
   const { items: pending, decks } = await loadStudyToday();
   const { items, seen, fresh } = withSeen(pending, readSeen(day), decks);
   keepSeen(day, seen);
+  remember(STUDY_KEY, { at, day, items });
   return { items, fresh };
+}
+
+const STUDY_KEY = 'plans:study';
+
+/** Asked for once the app has opened (ADR 0107); nothing is marked seen until «Планы» opens. */
+export async function warmStudyDay(): Promise<void> {
+  if (studyDayShown()) return;
+  const day = localToday();
+  const at = localEdits();
+  const { items: pending, decks } = await loadStudyToday();
+  const { items } = withSeen(pending, readSeen(day), decks);
+  if (!recall(STUDY_KEY)) remember(STUDY_KEY, { at, day, items });
+}
+
+/**
+ * The list from this device's own copies only, in a few milliseconds, while the server is asked
+ * (ADR 0107): after a lesson, «Планы» opens with it instead of waiting. Null without copies.
+ */
+export async function studyDayKept(): Promise<StudyItem[] | null> {
+  const db = localDb();
+  if (!db) return null;
+  const [course, library, snapshot] = await Promise.all([
+    readSnapshot<Deck[]>(db, 'courseDecks').catch(() => null),
+    readSnapshot<Library>(db, 'library').catch(() => null),
+    study.learnerSnapshot().catch(() => null),
+  ]);
+  if (!library) return null;
+  const day = localToday();
+  const decks = new Set([
+    ...(course?.value ?? []).map((d) => d.id),
+    ...library.value.mine.map((d) => d.id),
+    ...library.value.from_groups.map((d) => d.id),
+    ...(snapshot?.decks ?? []).map((d) => d.id),
+  ]);
+  const pending = studyToday(course?.value ?? [], library.value, snapshot?.decks ?? []);
+  return withSeen(pending, readSeen(day), decks).items;
+}
+
+/** The list as last read, at once, unless a deck has changed on this device since, or the day has. */
+export function studyDayShown(): StudyItem[] | null {
+  const before = recall<{ at: number; day: string; items: StudyItem[] }>(STUDY_KEY);
+  return before && before.at === localEdits() && before.day === localToday() ? before.items : null;
 }
 
 /** What waits today, and every deck I still have (null if that couldn't be told). */

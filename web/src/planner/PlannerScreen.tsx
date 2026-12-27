@@ -15,7 +15,8 @@ import { dayLabel } from './DatePicker.tsx';
 import { QuickAdd } from './QuickAdd.tsx';
 import { Serial } from './queue.ts';
 import { useLocalVersion } from '../local/sync.ts';
-import { loadStudyDay, type StudyItem } from './studyToday.ts';
+import { loadStudyDay, studyDayKept, studyDayShown, warmStudyDay, type StudyItem } from './studyToday.ts';
+import { ask, recall, remember, warm } from '../local/shown.ts';
 import { ahead, byTime, dayView, inbox, keyOf, openCount, upcoming, type DayView } from './sections.ts';
 import { TaskRow } from './TaskRow.tsx';
 import { TaskSheet } from './TaskSheet.tsx';
@@ -39,9 +40,18 @@ interface Props {
   onOpenLink: (link: TaskLink) => void;
 }
 
+const tasksKey = () => `tasks:${localToday()}`;
+const listTasks = () => tasksApi.list(localToday(), addDays(localToday(), DAYS - 1));
+type Listed = { today: string; items: Item[] };
+
+/** Asked for once the app has opened, so «Планы» opens with it (ADR 0107). */
+export const warmPlans = () => Promise.all([warm(tasksKey(), listTasks), warmStudyDay().catch(() => undefined)]);
+
 export default function PlannerScreen({ onOpenDeck, onStartStudy, onOpenLink }: Props) {
-  const [today, setToday] = useState(localToday());
-  const [items, setItems] = useState<Item[] | null>(null);
+  // What it showed last, at once; the server's answer replaces it a moment later.
+  const [before] = useState(() => recall<Listed>(tasksKey()));
+  const [today, setToday] = useState(before?.today ?? localToday());
+  const [items, setItems] = useState<Item[] | null>(before?.items ?? null);
   const [view, setView] = useState<View>('today');
   const [day, setDay] = useState(today);
   const [adding, setAdding] = useState<{ text: string; study: boolean } | null>(null);
@@ -51,7 +61,7 @@ export default function PlannerScreen({ onOpenDeck, onStartStudy, onOpenLink }: 
   // The row just ticked (its sparks), and the day's finish (confetti), for a moment each (ADR 0088).
   const [burst, setBurst] = useState<string | null>(null);
   const [party, setParty] = useState(0);
-  const [studyItems, setStudyItems] = useState<StudyItem[] | null>(null);
+  const [studyItems, setStudyItems] = useState<StudyItem[] | null>(studyDayShown);
   const [starting, setStarting] = useState<string | null>(null);
 
   const load = useCallback(
@@ -66,26 +76,33 @@ export default function PlannerScreen({ onOpenDeck, onStartStudy, onOpenLink }: 
       ),
     [],
   );
+  // Every change here too (a tick, a new task): coming back shows the list as it was left.
+  useEffect(() => {
+    if (items) remember(tasksKey(), { today, items });
+  }, [today, items]);
   useEffect(() => {
     let live = true;
-    tasksApi.list(localToday(), addDays(localToday(), DAYS - 1)).then(
+    ask(tasksKey(), listTasks).then(
       (got) => {
         if (!live) return;
         setToday(got.today);
-        setDay(got.today);
+        // Shown before the answer came: a day chosen meanwhile stays chosen.
+        setDay((chosen) => (chosen === (before?.today ?? localToday()) ? got.today : chosen));
         setItems(got.items);
       },
-      () => live && setProblem(t.planLoadError),
+      () => live && !before && setProblem(t.planLoadError),
     );
     return () => {
       live = false;
     };
-  }, []);
+  }, [before]);
   // Again when this device's decks change: a deck deleted a moment ago is still on the server's list
   // until the deletion is sent.
   const localVersion = useLocalVersion();
   useEffect(() => {
     let latest = true;
+    // Not remembered (a deck changed here since): this device's copies first, in milliseconds.
+    if (!studyDayShown()) void studyDayKept().then((kept) => latest && kept && setStudyItems((shown) => shown ?? kept));
     loadStudyDay().then(
       ({ items: got, fresh }) => {
         if (latest) setStudyItems(got);

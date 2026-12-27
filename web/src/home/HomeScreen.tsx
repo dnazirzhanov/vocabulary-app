@@ -3,13 +3,14 @@ import { setOffline } from '../local/online.ts';
 import { readSnapshot } from '../local/db.ts';
 import { mergeMine, type KeptDeck } from '../local/library.ts';
 import { createDeck, deckCards, myDecks, syncState, takeNotices } from '../local/myDecks.ts';
-import { syncNow, useLocalVersion } from '../local/sync.ts';
+import { localEdits, syncNow, useLocalVersion } from '../local/sync.ts';
 import type { Me } from '../lib/types.ts';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, describeError } from '../lib/api.ts';
+import { ask, recall, remember } from '../local/shown.ts';
 import { deadlineLeft, localToday } from '../lib/deadline.ts';
 import { wordsLabel } from '../lib/pace.ts';
-import type { Library, LibraryDeck } from '../lib/types.ts';
+import type { Library, LibraryDeck, Progress } from '../lib/types.ts';
 import { useAsyncAction } from '../lib/useAsyncAction.ts';
 import { BackIcon, FlameIcon, ForwardIcon, PencilIcon, PlusIcon } from '../ui/icons.tsx';
 import { PrimaryButton } from '../ui/PrimaryButton.tsx';
@@ -43,15 +44,20 @@ export function HomeScreen({
   onBack,
   onOpenReadingDecks,
 }: HomeScreenProps) {
-  const [library, setLibrary] = useState<Library | null>(null);
+  // What it showed last, at once (ADR 0107); then this device's copy, then the server's.
+  const [library, setLibrary] = useState<Library | null>(() => recall<Library>('library') ?? null);
   // Weeks with the promise kept (ADR 0015); secondary, so home works without it.
-  const [streak, setStreak] = useState<number | null>(null);
+  const [streak, setStreak] = useState<number | null>(() => recall<Progress>('progress')?.streak_weeks ?? null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [naming, setNaming] = useState(false);
   const [title, setTitle] = useState('');
   const { run, busy, error } = useAsyncAction();
   // My decks as this device has them: made, renamed or deleted here, maybe not sent yet (ADR 0061).
-  const [kept, setKept] = useState<{ decks: KeptDeck[]; pulled: boolean } | null>(null);
+  const [kept, setKept] = useState<{ decks: KeptDeck[]; pulled: boolean } | null>(() => {
+    // As read last, unless a deck has changed on this device since.
+    const before = recall<{ at: number; value: { decks: KeptDeck[]; pulled: boolean } }>('home:kept');
+    return before?.at === localEdits() ? before.value : null;
+  });
   // Changes lost because their deck or card was deleted on another device: said once.
   const [lost, setLost] = useState(0);
   // Answers the server didn't count (a phone's clock set back, or a month old): said once.
@@ -61,11 +67,14 @@ export function HomeScreen({
     const db = localDb();
     if (!db) return;
     void (async () => {
+      const at = localEdits(); // before reading: a change during the reads makes this copy old
       const decks = await myDecks(db);
       const counted = await Promise.all(
         decks.map(async (deck) => ({ deck, cards: (await deckCards(db, deck.id)).length })),
       );
-      setKept({ decks: counted, pulled: (await syncState(db)).pulledAt !== null });
+      const value = { decks: counted, pulled: (await syncState(db)).pulledAt !== null };
+      remember('home:kept', { at, value });
+      setKept(value);
       const newly = await takeNotices(db);
       if (newly.lost > 0) setLost((before) => before + newly.lost);
       if (newly.refused > 0) setRefused((before) => before + newly.refused);
@@ -89,9 +98,9 @@ export function HomeScreen({
   );
   useEffect(() => {
     void load();
-    api.progress().then(
+    ask('progress', api.progress).then(
       (progress) => setStreak(progress.streak_weeks),
-      () => setStreak(null),
+      () => undefined, // secondary: what was shown stays
     );
   }, [load]);
   const focused = useRef(false);

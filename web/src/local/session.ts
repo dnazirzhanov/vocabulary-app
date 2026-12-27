@@ -9,6 +9,7 @@ import {
   saveSnapshot,
   type AccountDb,
 } from './db.ts';
+import { forgetShown, remember } from './shown.ts';
 
 /**
  * The signed-in account's store on this device, open while that account is. Opened from the last
@@ -50,6 +51,7 @@ export async function bindAccount(subject: string, accountId: string): Promise<A
 
 /** Signing out: closed, never deleted, so nothing unsent is lost; it reopens at the next sign-in. */
 export function closeLocal() {
+  forgetShown();
   void open?.db.then((db) => db?.close());
   open = null;
   current = null;
@@ -115,7 +117,7 @@ export async function keptFirst<T>(
  */
 export async function withSnapshot<T>(key: string, fetch: () => Promise<T>): Promise<Loaded<T>> {
   try {
-    const value = await fetch();
+    const value = remember(key, await fetch());
     const db = localDb();
     if (db) await saveSnapshot(db, key, value).catch(() => null); // a full disk only loses the copy
     return { value, offline: false };

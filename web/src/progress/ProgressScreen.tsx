@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, describeError } from '../lib/api.ts';
+import { ask, recall, warm } from '../local/shown.ts';
 import type { Knowledge as KnowledgeData, Progress } from '../lib/types.ts';
 import { PrimaryButton } from '../ui/PrimaryButton.tsx';
 import { Heatmap } from './Consistency.tsx';
@@ -12,16 +13,29 @@ import { t } from '../i18n/index.ts';
  * gain, the week's days — then each deck as a card with its goal, then the year's calendar.
  * Settings are behind ⚙, in the corner of every page (ADR 0042).
  */
+/** Asked for once the app has opened, so «Прогресс» opens with it (ADR 0107). */
+export const warmProgress = () => Promise.all([warm('progress', api.progress), warm('knowledge', api.knowledge)]);
+
+function shownBefore(): { progress: Progress; knowledge: KnowledgeData } | null {
+  const progress = recall<Progress>('progress');
+  const knowledge = recall<KnowledgeData>('knowledge');
+  return progress && knowledge ? { progress, knowledge } : null;
+}
+
 export function ProgressScreen({ onOpenDeck }: { onOpenDeck: (deckId: string) => void }) {
-  const [loaded, setLoaded] = useState<{ progress: Progress; knowledge: KnowledgeData } | null>(null);
+  // What it showed last, at once; the server's answer replaces it a moment later.
+  const [loaded, setLoaded] = useState(shownBefore);
   const [error, setError] = useState<string | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   const load = useCallback(
     () =>
-      Promise.all([api.progress(), api.knowledge()]).then(
+      Promise.all([ask('progress', api.progress), ask('knowledge', api.knowledge)]).then(
         ([progress, knowledge]) => setLoaded({ progress, knowledge }),
-        (caught: unknown) => setError(describeError(caught)),
+        // Shown already: what was shown stays, rather than an error over it.
+        (caught: unknown) => {
+          if (!shownBefore()) setError(describeError(caught));
+        },
       ),
     [],
   );
