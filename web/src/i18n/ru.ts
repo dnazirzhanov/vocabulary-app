@@ -733,6 +733,7 @@ export const ru = {
   mistakes: 'Ошибки',
   skipped: 'Пропущено',
   notReached: 'Не успели',
+  practiceIsNotTheTest: 'Тренировка — это не тест. Её результат видите вы и владелец группы.',
   onceMore: 'Ещё раз',
   doneAction: 'Готово',
   theTestHasChangedStartAgain: 'Тест изменился. Начните заново.',

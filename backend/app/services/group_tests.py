@@ -3,7 +3,8 @@
 The owner chooses the words, the time and the pass mark, and opens the test; anyone in the group
 then starts alone, and their own timer runs from that tap. A `test` happens once and its score is
 public in the group, and the words it found hard go to the student's own «Трудные». `practice` is
-unlimited, untimed and private. Both leave a record of every word.
+unlimited, untimed, and seen only by the student and whoever sets the tests (ADR 0106). Both leave
+a record of every word.
 
 The server is the only clock and the only source of order: an attempt's deadline and its shuffled
 questions are saved when it starts, so nothing the device does can extend or reorder them. A student
@@ -37,6 +38,8 @@ from app.schemas.group_tests import (
     AttemptKind,
     AttemptResultOut,
     AttemptSummaryOut,
+    MemberAttemptOut,
+    MemberResultsOut,
     MistakeOut,
     MyTestOut,
     ResultRowOut,
@@ -330,6 +333,7 @@ def test_detail(
     _close_expired(db, [test.id], now)
 
     finished = _finished_attempts(db, test)
+    practices = _latest_practices(db, test) if manager else {}
     named = db.execute(
         select(GroupMember, User.name)
         .join(User, User.id == GroupMember.user_id)
@@ -347,7 +351,11 @@ def test_detail(
         attempt = finished.get(other.id)
         score = _score(attempt, test) if attempt else None
         row = ResultRowOut(
-            member_id=other.id, name=names[other.id], is_me=other.id == member.id, score=score
+            member_id=other.id,
+            name=names[other.id],
+            is_me=other.id == member.id,
+            score=score,
+            practice=practices.get(other.id),
         )
         if score is None:
             not_taken.append(row)
@@ -695,6 +703,15 @@ def _exercise(attempt: GroupTestAttempt, item: GroupTestQuestion) -> SpellingExe
     )
 
 
+def _mistake(item: GroupTestQuestion) -> MistakeOut:
+    return MistakeOut(
+        translation=item.translation,
+        word=item.headword,
+        answer=item.answer,
+        skipped=item.answered_at is None and item.skips > 0,
+    )
+
+
 def _attempt_out(
     db: Session,
     attempt: GroupTestAttempt,
@@ -743,16 +760,7 @@ def _attempt_out(
             passed=is_pass(correct, total, test.pass_percent) if attempt.kind == "test" else None,
             pass_percent=test.pass_percent if attempt.kind == "test" else None,
             timed_out=any(item.answered_at is None and item.skips == 0 for item in questions),
-            mistakes=[
-                MistakeOut(
-                    translation=item.translation,
-                    word=item.headword,
-                    answer=item.answer,
-                    skipped=item.answered_at is None and item.skips > 0,
-                )
-                for item in questions
-                if not item.correct
-            ],
+            mistakes=[_mistake(item) for item in questions if not item.correct],
         )
     return TestAttemptOut(
         id=attempt.id,
@@ -908,28 +916,93 @@ def submit_attempt(db: Session, user: User, attempt_id: UUID, now: datetime) -> 
 HISTORY_LIMIT = 100
 
 
+def _finished_by(db: Session, test: GroupTest, member: GroupMember) -> list[GroupTestAttempt]:
+    """Every attempt a member finished at this test, newest first: tests and practices alike."""
+    return list(
+        db.scalars(
+            select(GroupTestAttempt)
+            .where(
+                GroupTestAttempt.test_id == test.id,
+                GroupTestAttempt.member_id == member.id,
+                GroupTestAttempt.finished_at.is_not(None),
+            )
+            .order_by(GroupTestAttempt.finished_at.desc(), GroupTestAttempt.started_at.desc())
+            .limit(HISTORY_LIMIT)
+        )
+    )
+
+
+def _summary(attempt: GroupTestAttempt, test: GroupTest) -> AttemptSummaryOut:
+    if attempt.finished_at is None:
+        raise ValueError("Only a finished attempt has a summary")
+    correct, total = attempt.correct or 0, attempt.total or 0
+    return AttemptSummaryOut(
+        id=attempt.id,
+        kind="test" if attempt.kind == "test" else "practice",
+        finished_at=attempt.finished_at,
+        correct=correct,
+        total=total,
+        passed=is_pass(correct, total, test.pass_percent) if attempt.kind == "test" else None,
+    )
+
+
 def _history(db: Session, test: GroupTest, member: GroupMember) -> list[AttemptSummaryOut]:
-    """Every attempt I finished at this test, newest first: tests and practices alike."""
+    return [_summary(attempt, test) for attempt in _finished_by(db, test, member)]
+
+
+# --- for whoever sets the tests (ADR 0106) --------------------------------------------------
+
+
+def _latest_practices(db: Session, test: GroupTest) -> dict[UUID, AttemptSummaryOut]:
+    """Each member's latest finished practice."""
     rows = db.scalars(
         select(GroupTestAttempt)
+        .distinct(GroupTestAttempt.member_id)
         .where(
             GroupTestAttempt.test_id == test.id,
-            GroupTestAttempt.member_id == member.id,
+            GroupTestAttempt.kind == "practice",
             GroupTestAttempt.finished_at.is_not(None),
         )
-        .order_by(GroupTestAttempt.finished_at.desc(), GroupTestAttempt.started_at.desc())
-        .limit(HISTORY_LIMIT)
-    ).all()
-    return [
-        AttemptSummaryOut(
-            id=row.id,
-            kind="test" if row.kind == "test" else "practice",
-            finished_at=row.finished_at,
-            correct=row.correct or 0,
-            total=row.total or 0,
-            passed=is_pass(row.correct or 0, row.total or 0, test.pass_percent)
-            if row.kind == "test"
-            else None,
+        .order_by(GroupTestAttempt.member_id, GroupTestAttempt.finished_at.desc())
+    )
+    return {attempt.member_id: _summary(attempt, test) for attempt in rows}
+
+
+def member_results(
+    db: Session, user: User, group_id: UUID, deck_id: str, member_id: UUID, now: datetime
+) -> MemberResultsOut:
+    """What one member did at this test, attempt by attempt, with the words they missed."""
+    me, assignment, _ = _given_deck(db, user, group_id, deck_id)
+    require(me.role, "manage_tests")
+    test = _test_of(db, assignment)
+    if test is None:
+        raise ApiError(404, "test_not_found", "This deck has no test yet")
+    row = db.execute(
+        select(GroupMember, User.name)
+        .join(User, User.id == GroupMember.user_id)
+        .where(GroupMember.id == member_id, GroupMember.group_id == group_id)
+    ).one_or_none()
+    if row is None:
+        raise ApiError(404, "member_not_found", "This person is not in the group")
+    _close_expired(db, [test.id], now)
+    attempts = _finished_by(db, test, row[0])
+    missed: dict[UUID, list[GroupTestQuestion]] = {attempt.id: [] for attempt in attempts}
+    for item in db.scalars(
+        select(GroupTestQuestion)
+        .where(
+            GroupTestQuestion.attempt_id.in_(list(missed)),
+            GroupTestQuestion.correct.is_not(True),
         )
-        for row in rows
-    ]
+        .order_by(GroupTestQuestion.position)
+    ):
+        missed[item.attempt_id].append(item)
+    return MemberResultsOut(
+        name=row[1] or "",
+        attempts=[
+            MemberAttemptOut(
+                **_summary(attempt, test).model_dump(),
+                mistakes=[_mistake(item) for item in missed[attempt.id]],
+            )
+            for attempt in attempts
+        ],
+    )
