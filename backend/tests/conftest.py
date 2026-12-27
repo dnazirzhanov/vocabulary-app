@@ -18,6 +18,10 @@ os.environ["DEEPSEEK_API_KEY"] = ""
 # The ready-made course is hidden in production (ADR 0093); the suite still proves it works.
 os.environ["COURSE_DECKS"] = "true"
 
+from tests import rust_server
+
+rust_server.install()  # with RUST_SERVER set, the same tests are asked of the Rust server
+
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
@@ -56,6 +60,15 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO anon, authen
 """
 
 
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    rust_server.choose(items)
+
+
+def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
+    for line in rust_server.summary():
+        terminalreporter.write_line(line)
+
+
 @pytest.fixture(scope="session")
 def starter_content() -> DeckContent:
     """The first level (A1–A2): the deck most tests study."""
@@ -64,7 +77,16 @@ def starter_content() -> DeckContent:
 
 @pytest.fixture(scope="session")
 def database(starter_content: DeckContent) -> None:
-    """Fresh schema once per run. Downgrading first also proves every migration reverses."""
+    """Fresh schema once per run. Downgrading first also proves every migration reverses. The Rust
+    server makes its own, as a release does: the suite then proves its migrations and content."""
+    if rust_server.server is not None:
+        with get_engine().begin() as connection:
+            connection.execute(text("DROP SCHEMA public CASCADE"))
+            connection.execute(text("CREATE SCHEMA public"))
+            connection.execute(text("GRANT USAGE ON SCHEMA public TO PUBLIC"))
+            connection.execute(text(SUPABASE_API_ROLES))
+        rust_server.release()
+        return
     config = Config(str(BACKEND / "alembic.ini"))
     with get_engine().begin() as connection:
         connection.execute(text(SUPABASE_API_ROLES))

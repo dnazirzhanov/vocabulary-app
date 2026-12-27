@@ -5,6 +5,7 @@ side by side if the computer has room, else in turn; a chosen few run as one. Ar
 
     python3 .claude/skills/verify/scripts/e2e.py speaking     # specs whose name has "speaking"
     python3 .claude/skills/verify/scripts/e2e.py              # all of them
+    python3 .claude/skills/verify/scripts/e2e.py --rust ...   # the same, asked of the Rust server
 """
 
 import os
@@ -20,7 +21,7 @@ from pathlib import Path
 ROOT = Path(
     subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip()
 )
-BACKEND, WEB = ROOT / "backend", ROOT / "web"
+BACKEND, WEB, SERVER = ROOT / "backend", ROOT / "web", ROOT / "server"
 WORKERS = 3  # browsers per part; more made the server refuse work (max_requests_in_flight)
 
 
@@ -46,7 +47,7 @@ def database(base: int) -> str:
     return f"vocab_e2e_run_{base}"
 
 
-def prepare(base: int) -> dict[str, str]:
+def prepare(base: int, rust: bool) -> dict[str, str]:
     name = database(base)
     env = os.environ | {
         "DATABASE_URL": f"postgresql+psycopg://localhost/{name}",
@@ -57,21 +58,25 @@ def prepare(base: int) -> dict[str, str]:
     subprocess.run(["createdb", name], check=True)
     cli = ["uv", "run", "python", "-m", "app.cli"]
     levels = [f"../content/{level}" for level in ("a1-a2", "b1-b2", "c1")]
-    for cmd in (
+    commands = [
         ["uv", "run", "alembic", "upgrade", "head"],
         [*cli, "load-content", *levels],
         [*cli, "load-shadowing", "../content/shadowing"],
-    ):
+    ]
+    if rust:
+        env["SLOVAR"] = str(SERVER / "target/debug/slovar")
+        commands = [[env["SLOVAR"], "release"]]
+    for cmd in commands:
         done = subprocess.run(cmd, cwd=BACKEND, env=env, text=True, capture_output=True)
         if done.returncode:
             sys.exit(f"{cmd}\n{done.stdout[-3000:]}\n{done.stderr[-3000:]}")
     return env
 
 
-def play(base: int, args: list[str]) -> tuple[int, str]:
+def play(base: int, args: list[str], rust: bool) -> tuple[int, str]:
     done = subprocess.run(
         ["npx", "playwright", "test", f"--workers={WORKERS}", f"--output=test-results/{base}", *args],
-        cwd=WEB, env=prepare(base), text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        cwd=WEB, env=prepare(base, rust), text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
     )
     # The tests that passed are only counted; what failed is shown.
     lines = [x for x in done.stdout.splitlines() if not re.match(r"\s*✓", x) and "[WebServer]" not in x]
@@ -80,7 +85,10 @@ def play(base: int, args: list[str]) -> tuple[int, str]:
 
 def main() -> int:
     start = time.monotonic()
-    args = sys.argv[1:]
+    rust = "--rust" in sys.argv
+    args = [a for a in sys.argv[1:] if a != "--rust"]
+    if rust:
+        subprocess.run(["cargo", "build", "-q"], cwd=SERVER, check=True)
     # Only options, no spec chosen: everything, in halves.
     parts = [args] if any(not a.startswith("-") for a in args) else [
         [*args, "--shard=1/2"], [*args, "--shard=2/2"]
@@ -94,7 +102,7 @@ def main() -> int:
     print(f"Testing {ROOT} on ports {', '.join(map(str, bases))}", flush=True)
     try:
         with ThreadPoolExecutor(at_once) as pool:
-            results = list(pool.map(play, bases, parts))
+            results = list(pool.map(lambda base, part: play(base, part, rust), bases, parts))
     finally:
         for base in bases:
             subprocess.run(["dropdb", "--if-exists", "--force", database(base)], capture_output=True)

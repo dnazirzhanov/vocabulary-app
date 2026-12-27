@@ -1,0 +1,23 @@
+# The shadow (docs/rust/cutover.md): answers copies of real requests and changes nothing. Private: no
+# address on the internet, only the Python app reaches it, over Fly's own network.
+#   fly deploy --config server/fly.shadow.toml --ha=false
+app = "slovar-shadow"
+primary_region = "arn"
+
+[build]
+  dockerfile = "Dockerfile"
+
+# No release_command: it must not touch the database.
+[env]
+  SHADOW = "true"
+  AUTH_ISSUER = "https://xlhiwcabkwgojbfhurmp.supabase.co/auth/v1"
+  SPEAKING_STORAGE_MODE = "supabase"
+  AZURE_SPEECH_REGION = "westeurope"
+  SPEAKING_AT_ONCE = "0"
+
+[processes]
+  app = "slovar"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

@@ -131,9 +131,10 @@ def test_filling_is_limited_and_only_for_the_author(client: TestClient) -> None:
     assert client.post(url, json=too_many, headers=as_("pavel")).status_code == 422
     statuses = [
         client.post(url, json={"words": ["apple"]}, headers=as_("pavel")).status_code
-        for _ in range(20)
+        for _ in range(21)
     ]
-    assert statuses[-1] == 429  # 2 refused above were never counted; 18 + this one's limit
+    assert statuses[0] == 200
+    assert statuses[-1] == 429  # 20 a day
 
 
 def test_a_word_someone_met_stays_when_taken_out(client: TestClient, db: Session) -> None:

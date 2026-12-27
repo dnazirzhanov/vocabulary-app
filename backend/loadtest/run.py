@@ -431,7 +431,7 @@ async def device_journey(
     if pack is None:
         return
     now = datetime.now(UTC).isoformat()
-    words = next(item["word_ids"] for item in pack["decks"] if item["id"] == deck)
+    words: list[str] = next((item["word_ids"] for item in pack["decks"] if item["id"] == deck), [])
     met = {row[0]: row[5] for row in pack["progress"]}
     due = sorted((word for word in words if word in met and met[word] <= now), key=lambda w: met[w])
     fresh = [word for word in words if word not in met][:NEW_PER_LESSON]
@@ -522,6 +522,9 @@ def main() -> None:
     parser.add_argument("--population", type=int, default=1000)
     parser.add_argument("--out", default=None)
     parser.add_argument("--class-test", action="store_true", help="a class on one timed test")
+    parser.add_argument(
+        "--server", default=None, help="the Rust server's binary, in place of uvicorn"
+    )
     parser.add_argument("--device", action="store_true", help="lessons on the device (ADR 0062)")
     args = parser.parse_args()
 
@@ -538,18 +541,13 @@ def main() -> None:
         "AUTH_MODE": "dev",
         "ENVIRONMENT": "development",
         "ATTEMPTS_PER_MINUTE": "100000",
+        "PORT": str(PORT),
+        "COURSE_DECKS": "true",  # the made-up students study the course
     }
+    python = [sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(PORT)]
+    command = [args.server] if args.server else [*python, "--log-level", "warning"]
     server = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "uvicorn",
-            "app.main:app",
-            "--port",
-            str(PORT),
-            "--log-level",
-            "warning",
-        ],
+        command,
         env=environment,
         stdout=subprocess.DEVNULL,
     )
@@ -582,6 +580,7 @@ def main() -> None:
         cpu_after, rss = process_usage(server.pid)
         requests = sum(len(values) for values in stats.times.values())
         result = {
+            "server": "rust" if args.server else "python",
             "students": args.students,
             "device": args.device,
             "cpu_share": args.cpu,

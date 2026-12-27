@@ -486,3 +486,25 @@ test('an unusual address said to be right is sent; a wrong one is changed from t
   await page.getByRole('button', { name: 'Создать аккаунт' }).click();
   await expect(page.getByText(/kitkatbro886@gmail\.com/)).toBeVisible();
 });
+
+test('an hour later, without a connection, the learner is still signed in', async ({ page }) => {
+  await mockSupabase(page);
+  await page.goto('/');
+  await fillForm(page, 'right@example.com', 'long-enough');
+  await page.getByRole('button', { name: 'Войти', exact: true }).last().click();
+  const decks = page.getByRole('heading', { level: 1, name: 'Мои колоды' });
+  await expect(decks).toBeVisible();
+  await page.waitForLoadState('networkidle');
+
+  // The token has run out, and neither it nor the data can be asked for.
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((name) => name.endsWith('-auth-token'))!;
+    const session = JSON.parse(localStorage.getItem(key)!) as { expires_at: number };
+    localStorage.setItem(key, JSON.stringify({ ...session, expires_at: Math.floor(Date.now() / 1000) - 60 }));
+  });
+  await page.route(`${SUPABASE}/**`, (route) => route.abort());
+  await page.route('**/api/**', (route) => route.abort());
+  await page.reload();
+  await expect(decks).toBeVisible();
+  await expect(page.getByLabel('E-mail')).toHaveCount(0);
+});

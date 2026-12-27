@@ -3,10 +3,10 @@
 # `fly secrets import` through a pipe: never on screen, in the shell's history or in a file. The
 # database URL is checked first: production's Supabase project, a postgresql URI (cleaned of
 # spaces and quotes, turned into the app's postgresql+psycopg:// form).
-# Usage: scripts/fly-secrets.sh   (after `fly auth login`; from the repository root)
+# Usage: scripts/fly-secrets.sh [another app's name]   (after `fly auth login`)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-app="$(sed -n 's/^app = "\(.*\)"/\1/p' fly.toml)"
+app="${1:-$(sed -n 's/^app = "\(.*\)"/\1/p' fly.toml)}"
 project="$(sed -n 's|.*VITE_SUPABASE_URL = "https://\([a-z0-9]*\)\.supabase\.co".*|\1|p' fly.toml)"
 [[ -n "$app" && -n "$project" ]] || { echo "fly.toml names no app or Supabase project" >&2; exit 1; }
 

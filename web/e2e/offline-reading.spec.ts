@@ -129,13 +129,18 @@ test('an answer written offline stays on the phone and reaches the server once o
   await box.fill(answer);
   const item = page.getByRole('article', { name: 'Вопрос 4 из 5' });
   await item.getByRole('button', { name: 'Отправить' }).click();
-  await expect(item).toContainText(answer);
+  // Shown as sent, not only as typed: a draft's text is in the page too.
+  const sent = async () => {
+    await expect(item.getByRole('textbox')).toBeHidden();
+    await expect(item).toContainText(answer);
+  };
+  await sent();
 
   // A reload offline: still there.
   await page.reload();
   await openMars(page);
   await questions.getByRole('button', { name: 'Вопрос 4', exact: true }).click();
-  await expect(item).toContainText(answer);
+  await sent();
 
   await context.setOffline(false);
   await expect

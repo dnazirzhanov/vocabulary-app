@@ -77,6 +77,39 @@ export interface Loaded<T> {
 }
 
 /**
+ * What this device kept, shown at once, then the server's answer. A screen that waits for the
+ * network feels as slow as the network; one that opens with what it last showed doesn't. Once
+ * something is shown, a server that fails takes nothing away.
+ */
+export async function keptFirst<T>(
+  key: string,
+  fetch: () => Promise<T>,
+  show: (loaded: Loaded<T>, kept: boolean) => void,
+): Promise<void> {
+  const db = localDb();
+  let answered = false;
+  let shown = false;
+  const kept = db
+    ? readSnapshot<T>(db, key).then(
+        (found) => {
+          if (!found || answered) return;
+          shown = true;
+          show({ value: found.value, offline: false }, true);
+        },
+        () => undefined,
+      )
+    : Promise.resolve();
+  try {
+    const fresh = await withSnapshot(key, fetch);
+    answered = true;
+    show(fresh, false);
+  } catch (error) {
+    await kept;
+    if (!shown) throw error;
+  }
+}
+
+/**
  * The server's answer, kept for next time; without a connection, the last one kept. Only for
  * screens chosen to work offline: nothing is cached by default.
  */

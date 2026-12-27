@@ -1,4 +1,4 @@
-import { localDb, withSnapshot } from '../local/session.ts';
+import { localDb, keptFirst } from '../local/session.ts';
 import { setOffline } from '../local/online.ts';
 import { readSnapshot } from '../local/db.ts';
 import { mergeMine, type KeptDeck } from '../local/library.ts';
@@ -74,16 +74,17 @@ export function HomeScreen({
   const headingRef = useRef<HTMLHeadingElement>(null);
   const nameField = useRef<HTMLInputElement>(null);
 
-  // Without a connection, the list as this device last saw it (offline store).
+  // At once the list as this device last saw it, then the server's; without a connection it stays.
   const load = useCallback(
     () =>
-      withSnapshot('library', () => api.library()).then(
-        ({ value, offline }) => {
-          setLibrary(value);
+      keptFirst(
+        'library',
+        () => api.library(),
+        ({ value, offline }, kept) => {
+          setLibrary((shown) => (kept ? (shown ?? value) : value));
           if (offline) setOffline(true);
         },
-        (caught: unknown) => setLoadError(describeError(caught)),
-      ),
+      ).catch((caught: unknown) => setLoadError(describeError(caught))),
     [],
   );
   useEffect(() => {

@@ -29,7 +29,12 @@ pg_restore --no-owner --no-privileges --exit-on-error --use-list="$work/contents
   --dbname="$url" "$work/app.dump"
 
 tables="$(psql "$url" -Atc "select count(*) from pg_tables where schemaname = 'public'")"
-revision="$(psql "$url" -Atc "select version_num from alembic_version")"
+revision="$(psql "$url" -At -v ON_ERROR_STOP=1 <<'SQL'
+SELECT CASE WHEN to_regclass('public.schema_migrations') IS NULL
+  THEN 'SELECT version_num FROM alembic_version'
+  ELSE 'SELECT max(number) FROM schema_migrations' END \gexec
+SQL
+)"
 users="$(psql "$url" -Atc "select count(*) from users")"
 words="$(psql "$url" -Atc "select count(*) from words")"
 echo "restored: $tables tables, revision $revision, $users users, $words words"

@@ -1,0 +1,20 @@
+{
+  "draft": {
+    "headword": "carry out",
+    "pos": "phrase",
+    "example": "They carried out the experiment.",
+    "source_sentence": "After several setbacks, the firm managed to carry out the experiment."
+  },
+  "topic": {
+    "headword": "boarding pass",
+    "pos": "phrase",
+    "example": "Please show your boarding pass at the gate.",
+    "source_sentence": ""
+  },
+  "fill": {
+    "headword": "reluctant",
+    "pos": "adjective",
+    "example": "He was reluctant to speak in front of the class.",
+    "source_sentence": ""
+  }
+}

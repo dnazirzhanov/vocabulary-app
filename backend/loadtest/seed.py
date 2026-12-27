@@ -63,21 +63,24 @@ def seed(url: str, students: int, days: int, seed_value: int = 7) -> None:
 
         with db.cursor() as cursor:
             with cursor.copy(
-                "COPY users (id, auth_subject, time_zone, daily_target_words,"
+                "COPY users (id, auth_subject, name, time_zone, daily_target_words,"
                 " study_days_per_week, onboarded_at) FROM STDIN"
             ) as copy:
                 for number, user in enumerate(ids):
-                    copy.write_row((user, f"dev|load-{number:04d}", ZONE, NEW_PER_DAY, 6, joined))
+                    name = f"Ученик {number}"
+                    copy.write_row(
+                        (user, f"dev|load-{number:04d}", name, ZONE, NEW_PER_DAY, 6, joined)
+                    )
             with cursor.copy("COPY groups (id, name, invite_code, time_zone) FROM STDIN") as copy:
                 for number, group in enumerate(group_ids):
                     copy.write_row((group, f"Класс {number}", f"L{number:07d}", ZONE))
             with cursor.copy(
-                "COPY group_members (id, group_id, user_id, nickname, role, joined_at) FROM STDIN"
+                "COPY group_members (id, group_id, user_id, role, joined_at) FROM STDIN"
             ) as copy:
                 for group, members in zip(group_ids, groups, strict=True):
                     for position, user in enumerate(members):
                         role = "owner" if position == 0 else "member"
-                        copy.write_row((uid(), group, user, f"Ученик {position}", role, joined))
+                        copy.write_row((uid(), group, user, role, joined))
             # Each class's teacher writes decks of its own words and gives them to the class.
             for group, members in zip(group_ids, groups, strict=True):
                 own: list[str] = []
@@ -92,7 +95,7 @@ def seed(url: str, students: int, days: int, seed_value: int = 7) -> None:
                     words = [f"{deck_id}-{n}" for n in range(WORDS_PER_DECK)]
                     with cursor.copy(
                         "COPY words (id, headword, pos, translation, also_accept, example,"
-                        " example_ru, owner_deck_id) FROM STDIN"
+                        " example_translation, owner_deck_id) FROM STDIN"
                     ) as copy:
                         for n, word in enumerate(words):
                             copy.write_row(

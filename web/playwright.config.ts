@@ -13,6 +13,27 @@ const builds = `node_modules/.e2e/${own}`;
 const reuse = !ci && !own;
 const webUrl = own ? `http://localhost:${own + 1}` : ci ? 'http://localhost:4173' : 'http://localhost:5173';
 
+// SLOVAR=<binary>: the Rust server answers, on a database it prepared itself (docs/rust/).
+const slovar = process.env.SLOVAR;
+// Reading Mode is for testers (READING_TESTERS); the reading tests sign in as these.
+// The Mentor tab is likewise gated (MENTOR_TESTERS) so narrow-phone layouts stay sized for
+// the default three tabs.
+const apiEnv = {
+  ...process.env,
+  READING_TESTERS: 'e2e-reader-*',
+  MENTOR_TESTERS: 'e2e-mentor-*',
+  // The mentor tab is hidden in production (ADR 0084); its tests still run.
+  MENTOR_TAB: 'true',
+  // The ready-made course is hidden in production (ADR 0093); its tests still run.
+  COURSE_DECKS: 'true',
+  // Speaking (and its Shadowing) is gated too; e2e/shadowing.spec.ts signs in as these.
+  SPEAKING_TESTERS: 'e2e-speaking-*',
+  // Writing is gated too (WRITING_TESTERS); e2e/writing.spec.ts signs in as these.
+  WRITING_TESTERS: 'e2e-writing-*',
+  // Force demo replies in mentor chat so e2e tests are deterministic and cost-free.
+  MENTOR_CHAT_DEMO: 'true',
+} as Record<string, string>;
+
 // The sign-in screen only exists in a build made with Supabase auth, so it gets its own web server.
 // Supabase itself is replaced by mocked network responses (e2e/auth.spec.ts); nothing listens on this URL.
 // Uncommon ports, and --strictPort: another project's dev server on a common port must never be
@@ -47,26 +68,9 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: `uv run uvicorn app.main:app --port ${apiPort}`,
+      command: slovar ?? `uv run uvicorn app.main:app --port ${apiPort}`,
       cwd: '../backend',
-      // Reading Mode is for testers (READING_TESTERS); the reading tests sign in as these.
-      // The Mentor tab is likewise gated (MENTOR_TESTERS) so narrow-phone layouts stay sized for
-      // the default three tabs.
-      env: {
-        ...process.env,
-        READING_TESTERS: 'e2e-reader-*',
-        MENTOR_TESTERS: 'e2e-mentor-*',
-        // The mentor tab is hidden in production (ADR 0084); its tests still run.
-        MENTOR_TAB: 'true',
-        // The ready-made course is hidden in production (ADR 0093); its tests still run.
-        COURSE_DECKS: 'true',
-        // Speaking (and its Shadowing) is gated too; e2e/shadowing.spec.ts signs in as these.
-        SPEAKING_TESTERS: 'e2e-speaking-*',
-        // Writing is gated too (WRITING_TESTERS); e2e/writing.spec.ts signs in as these.
-        WRITING_TESTERS: 'e2e-writing-*',
-        // Force demo replies in mentor chat so e2e tests are deterministic and cost-free.
-        MENTOR_CHAT_DEMO: 'true',
-      } as Record<string, string>,
+      env: { ...apiEnv, PORT: String(apiPort) },
       url: `http://localhost:${apiPort}/api/health/ready`,
       reuseExistingServer: reuse,
     },

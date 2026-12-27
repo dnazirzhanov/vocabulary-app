@@ -1,5 +1,8 @@
 # Architecture
 
+> The server is being replaced by the one in `server/` (Rust): `docs/rust/architecture.md`. What is
+> below about `backend/` holds until `docs/rust/cutover.md` is done.
+
 A modular monolith: one React web app, one FastAPI service, one PostgreSQL database. Decisions with trade-offs are recorded in [`decisions/`](decisions/).
 
 ```text

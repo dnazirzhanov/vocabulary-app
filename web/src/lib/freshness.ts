@@ -1,11 +1,11 @@
 /**
- * An open tab picks up a new release. The page itself is always fetched fresh (the service worker
- * goes to the network first for pages), but a tab left open keeps running the code it opened with,
- * for hours: on 27 November 2026 learners kept making shadowing sentences with code two releases
+ * An open tab picks up a new release. The app opens from the device (the service worker, ADR 0103),
+ * and a tab left open keeps running the code it opened with, for hours: on 27 November 2026 learners kept making shadowing sentences with code two releases
  * old, and a lazy screen of an old build, gone from the server, failed to load.
  *
  * - A lazy screen that can't be loaded (its build is gone): the page reloads, once.
- * - When the tab comes back into view, and every 15 minutes, the page asks whether a newer build
+ * - When it was opened from the device, when the tab comes back into view, and every 15 minutes, the
+ *   page asks whether a newer build
  *   is out; if so, it reloads at the next change of tab in the bottom bar, never in the middle of
  *   something.
  *
@@ -68,6 +68,7 @@ export function watchForNewBuild(): void {
     if (document.visibilityState === 'visible') void check();
   });
   window.setInterval(() => void check(), CHECK_EVERY_MS);
+  if (navigator.serviceWorker?.controller) void check();
 }
 
 /**

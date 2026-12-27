@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { t } from '../i18n/index.ts';
+import { ApiError } from './apiError.ts';
 
 /**
  * Sign-in (ADR 0009). Production builds use Supabase Auth with email and password; development
@@ -17,11 +18,39 @@ function makeClient(): SupabaseClient | null {
 
 export const supabase = makeClient();
 
+/** Who is signed in on this device. `subject` is Supabase's user id. */
+export type SignedIn = { subject: string; email: string | null };
+
+/**
+ * The sign-in this device keeps, read at once. An hour after the last visit its token has to be
+ * renewed, which takes a request; who the learner is doesn't. It is gone once they sign out or the
+ * renewal is refused, and stays when the renewal only couldn't reach the server.
+ */
+export function storedSignIn(): SignedIn | null {
+  const url = import.meta.env.VITE_SUPABASE_URL;
+  if (!supabase || !url) return null;
+  try {
+    // The client's own key for it (supabase-js: `sb-<project>-auth-token`).
+    const kept = localStorage.getItem(`sb-${new URL(url).hostname.split('.')[0]}-auth-token`);
+    const session = JSON.parse(kept ?? 'null') as { refresh_token?: string; user?: { id?: string; email?: string } };
+    if (!session?.refresh_token || !session.user?.id) return null;
+    return { subject: session.user.id, email: session.user.email ?? null };
+  } catch {
+    return null; // storage turned off, or not what we know: the client's answer decides
+  }
+}
+
 /** The current access token (refreshed by the client when needed), or null when signed out. */
 export async function accessToken(): Promise<string | null> {
   if (!supabase) return null;
+  // No network at all: the client would try to renew the token for half a minute.
+  if (!navigator.onLine && storedSignIn()) throw new ApiError('network', 0, 'network_error', 'No connection');
   const { data } = await supabase.auth.getSession();
-  return data.session?.access_token ?? null;
+  if (data.session) return data.session.access_token;
+  // Signed in, but the token couldn't be renewed: no connection. Asking without one would be
+  // refused, and a refusal signs the learner out.
+  if (storedSignIn()) throw new ApiError('network', 0, 'network_error', 'The sign-in could not be renewed');
+  return null;
 }
 
 /** A token the API refuses (an account deleted elsewhere, say): back to the sign-in form. */

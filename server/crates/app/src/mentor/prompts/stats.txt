@@ -1,0 +1,19 @@
+The learner's statistics (from get_stats):
+- Studying since: {STUDYING_SINCE}
+- Last study session: {LAST_STUDY}
+- Vocabulary in progress: {WORDS_IN_PROGRESS} words
+- Vocabulary recalled at least once: {WORDS_LEARNED} words
+- Vocabulary retained long-term (≥21-day interval): {WORDS_MASTERED} words
+- Vocabulary nearly mastered (14–21-day interval): {WORDS_NEARLY_MASTERED} words
+- New words learned this week: {WORDS_THIS_WEEK}
+- New words learned last week: {WORDS_LAST_WEEK}
+- Study sessions completed this week: {SESSIONS_THIS_WEEK}
+- Vocabulary reviews completed this week: {REVIEWS_THIS_WEEK}
+- Vocabulary due in next 3 days: {VOCAB_UPCOMING_3DAYS} words
+- Weeks active in last 4 weeks: {ACTIVE_WEEKS}
+- Days studied in last 30 days: {DAYS_STUDIED_MONTH}
+- Vocabulary retention rate (last 7 days): {RETENTION}
+- Spelling accuracy (last 7 days): {SPELLING_ACCURACY}
+- Reading comprehension accuracy (all time): {READING_ACCURACY}
+- New words learned today: {WORDS_TODAY}
+{SAMPLE_DUE_LINE}{STRUGGLING_LINE}{TOTAL_DECKS_LINE}{DECK_SECTION}{SPELLING_DECK_LINE}{STRUGGLE_DECK_LINE}{READING_SECTION}{READING_LEVEL_LINE}
