@@ -1483,3 +1483,169 @@
 .questionNav > :only-child {
   margin-left: 0;
 }
+
+/* --- choosing the words to learn, on the text itself (ADR 0105) -------------------------------- */
+
+/* Under the title of my own text: its words picked for me; then, change them or pick more. */
+.wordTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+  margin-top: var(--space-4);
+  font-family: var(--font-sans);
+  font-size: 1rem;
+}
+
+.wordTool,
+.wordToolQuiet {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-weight: var(--weight-strong);
+  cursor: pointer;
+}
+
+.wordTool {
+  padding: 0 var(--space-4);
+  border-radius: 999px;
+  background: var(--saved);
+}
+
+.wordToolQuiet {
+  padding: 0;
+}
+
+.wordTool:disabled,
+.wordToolQuiet:disabled {
+  color: var(--ink-muted);
+  cursor: progress;
+}
+
+.wordTool svg,
+.wordToolQuiet svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Only the text while choosing: its questions and buttons are back after «Готово». */
+.reader[data-choosing] .questions,
+.reader[data-choosing] .end {
+  display: none;
+}
+
+.reader[data-choosing] .page {
+  padding-bottom: calc(120px + env(safe-area-inset-bottom));
+}
+
+.reader[data-choosing] .body {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* A clear edge above and below makes a word as tall as its line to the finger, and moves nothing.
+   In the set: a warm tint and a line under it, so it shows without colour too. */
+.reader[data-choosing] .page [data-l] {
+  border-block: 2px solid transparent;
+  background-clip: padding-box;
+  touch-action: manipulation;
+  transition:
+    background-color var(--duration-state) var(--ease-out),
+    box-shadow var(--duration-state) var(--ease-out);
+}
+
+.reader[data-choosing] .page [aria-pressed='true'] {
+  background-color: var(--saved);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.reader[data-choosing] .page [data-l]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.wordBar {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  box-sizing: border-box;
+  min-height: calc(88px + env(safe-area-inset-bottom));
+  max-width: calc(66ch + 2 * var(--gutter));
+  margin: 0 auto;
+  padding: var(--space-3) var(--gutter) calc(var(--space-3) + env(safe-area-inset-bottom));
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: var(--sheet);
+  color: var(--ink);
+  box-shadow: 0 -6px 24px rgb(0 0 0 / 0.12);
+  font-family: var(--font-sans);
+}
+
+.wordBarText {
+  flex: 1;
+  min-width: 0;
+}
+
+.wordBarMain,
+.wordBarNote {
+  margin: 0;
+}
+
+.wordBarMain {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wordBarMain strong {
+  font-weight: var(--weight-strong);
+}
+
+.wordBarNote {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--ink-muted);
+  font-size: var(--text-meta);
+  line-height: 1.35;
+}
+
+.wordBarNote[data-kind='added'] {
+  color: var(--accent);
+}
+
+.wordBarNote svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.wordBarDone {
+  flex: none;
+  min-height: 48px;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font: inherit;
+  font-weight: var(--weight-strong);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reader[data-choosing] .page [data-l] {
+    transition: none;
+  }
+}

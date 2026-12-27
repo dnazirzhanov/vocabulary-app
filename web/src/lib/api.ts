@@ -238,6 +238,9 @@ export const api = {
   /** My text's questions, as I leave them (changed, added, dropped). */
   setReadingQuestions: (id: string, questions: GivenQuestion[]) =>
     request<OwnReading>('PUT', `/readings/${id}/questions`, { questions }),
+  /** The words of my text most worth learning, but for these (ADR 0105): dictionary forms. */
+  chooseReadingWords: (id: string, without: string[]) =>
+    request<{ words: string[] }>('POST', `/readings/${id}/words`, { without: without.slice(0, 500) }),
   redraftReading: (id: string) => request<OwnReading>('POST', `/readings/${id}/draft`),
   addReadingCategory: (name: string) => request<ReadingCategory>('POST', '/reading-categories', { name }),
   renameReadingCategory: (id: string, name: string) =>
@@ -707,6 +710,7 @@ const MESSAGES: Record<string, string> = {
   answer_final: t.answerFinal,
   answer_no_choice: t.answerNoChoice,
   reading_empty: t.readingEmpty,
+  reading_not_ready: t.meaningsComing,
   category_exists: t.categoryExists,
   too_many_readings: t.tooManyReadings,
   too_many_categories: t.tooManyCategories,

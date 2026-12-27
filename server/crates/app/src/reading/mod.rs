@@ -26,6 +26,7 @@ pub fn routes() -> Router<App> {
         .route("/api/readings/{id}", get(show).patch(change).delete(remove))
         .route("/api/readings/{id}/questions", put(set_questions))
         .route("/api/readings/{id}/draft", post(redraft))
+        .route("/api/readings/{id}/words", post(gloss::choose_words))
         .route("/api/reading-categories", post(add_category))
         .route("/api/reading-categories/{id}", patch(rename_category).delete(remove_category))
         .route("/api/reading-answers", get(answers::mine).put(answers::give))

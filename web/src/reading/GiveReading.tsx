@@ -32,8 +32,9 @@ function candidates(article: Article, kept: ReadonlySet<string>): GivenWord[] {
     const text = paragraph.replace(HEADING, '');
     for (const piece of pieces(text)) {
       const meaning = piece.key ? article.glossary[piece.key] : undefined;
-      if (!meaning || !meaning.p || !CARD_POS.has(meaning.p)) continue;
+      if (!meaning || !meaning.p) continue;
       const headword = meaning.l.toLowerCase();
+      if (!CARD_POS.has(meaning.p) && !kept.has(headword)) continue;
       if (found.has(headword) || !/^[a-z]+(?:[ '-][a-z]+)*$/.test(headword)) continue;
       if (EVERYDAY.has(headword) && !kept.has(headword)) continue;
       found.set(headword, {

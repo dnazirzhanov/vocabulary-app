@@ -327,6 +327,13 @@ def _part(prompt: str, name: str) -> str:
 def _drafted(provider: Any, messages: list[dict[str, str]]) -> str:
     """What the test's provider says to a prompt: read as the model reads it."""
     system, prompt = (message["content"] for message in messages)
+    if "<text>" in prompt and "<words>" in prompt:
+        # Choosing among a text's own words (ADR 0105).
+        found = re.search(r"Choose the (\d+) .*?CEFR level (\w\d)", system, re.DOTALL)
+        assert found, system
+        words = _part(prompt, "words").split("\n")
+        chosen = provider.choose(_part(prompt, "text"), words, int(found[1]), found[2])
+        return json.dumps({"words": chosen})
     scripts = {code: script for code, (_, script, _) in _LANGUAGES.items()}
     language = next(code for code, script in scripts.items() if script in system)
 

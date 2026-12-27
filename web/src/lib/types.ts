@@ -805,6 +805,9 @@ export interface ReadingAssignment {
   group_name: string;
   reading_ref: string;
   title: string;
+  /** Where its owner filed it: a library topic, or their category's name (ADR 0105). */
+  topic?: string | null;
+  category?: string | null;
   given_by: string | null;
   mine: boolean;
   can_take_back: boolean;

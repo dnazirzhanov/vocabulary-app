@@ -35,6 +35,10 @@ record! {
         group_name: String,
         reading_ref: String,
         title: String,
+        /// Where its owner filed it (ADR 0105): one of the library's topics, or a category of
+        /// theirs by name. As it is now; neither for a library article or a text since deleted.
+        topic: Option<String>,
+        category: Option<String>,
         /// Its giver's name.
         given_by: Option<String>,
         mine: bool,
@@ -55,12 +59,16 @@ pub struct GivenOut {
 
 /// Those I can see, newest first, or the one asked for.
 async fn seen(db: &Db, user: Uuid, only: Option<Uuid>) -> Result<Vec<GivenOut>> {
-    const GIVEN: &str = "SELECT a.id, a.group_id, g.name AS group_name, a.reading_ref, a.title, u.name AS given_by,
+    const GIVEN: &str = "SELECT a.id, a.group_id, g.name AS group_name, a.reading_ref, a.title,
+            r.topic, c.name AS category, u.name AS given_by,
             a.given_by IS NOT DISTINCT FROM $1 AS mine,
             (a.given_by IS NOT DISTINCT FROM $1 OR m.role = 'owner') AS can_take_back, a.deck_id,
             (SELECT count(*) FROM deck_words w WHERE w.deck_id = a.deck_id) AS words, a.due_on, a.given_at
         FROM reading_assignments a JOIN groups g ON g.id = a.group_id
         JOIN group_members m ON m.group_id = g.id AND m.user_id = $1 LEFT JOIN users u ON u.id = a.given_by
+        LEFT JOIN readings r ON r.id = CASE WHEN a.reading_ref LIKE 'reading:%'
+            THEN substr(a.reading_ref, 9)::uuid END
+        LEFT JOIN reading_categories c ON c.id = r.category_id
         WHERE a.removed_at IS NULL AND ($2::uuid IS NULL OR a.id = $2) ORDER BY a.given_at DESC";
     const QUESTIONS: &str =
         "SELECT q.id, q.assignment_id, q.kind, q.text, q.options, q.answer, q.min_words, q.max_words

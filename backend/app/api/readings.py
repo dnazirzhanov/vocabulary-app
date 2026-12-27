@@ -15,6 +15,8 @@ from app.schemas.readings import (
     AssignmentOut,
     CategoryIn,
     CategoryOut,
+    ChooseWordsIn,
+    ChosenWordsOut,
     GivenAnswersOut,
     GiveReadingIn,
     NewReadingIn,
@@ -90,6 +92,15 @@ def redraft_reading(
     reading = readings.redraft(db, user, reading_id, now)
     background.add_task(readings.draft_in_background, reading.id, provider, now)
     return reading
+
+
+@router.post("/readings/{reading_id}/words", dependencies=[Depends(limit_generations)])
+def choose_words(
+    reading_id: UUID, body: ChooseWordsIn, user: CurrentUser, db: DbSession, provider: Drafting
+) -> ChosenWordsOut:
+    """The words of my text most worth learning (ADR 0105). Only named here: the app keeps them as
+    cards in the text's deck, as it keeps a tapped word."""
+    return readings.choose_words(db, user, reading_id, body, provider)
 
 
 @router.post("/reading-categories", status_code=201)

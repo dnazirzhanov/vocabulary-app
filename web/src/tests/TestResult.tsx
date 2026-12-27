@@ -6,7 +6,6 @@ import summary from '../summary/SessionSummary.module.css';
 import { Celebration } from '../ui/Celebration.tsx';
 import { RepeatIcon } from '../ui/icons.tsx';
 import { PrimaryButton } from '../ui/PrimaryButton.tsx';
-import { SecondaryButton } from '../ui/SecondaryButton.tsx';
 import styles from './TestResult.module.css';
 import { t } from '../i18n/index.ts';
 
@@ -120,15 +119,8 @@ function Group(props: { title: string; words: Mistake[]; icon?: ReactNode }) {
  * How a test or a practice went, in the language of a lesson's finish (ADR 0024): the score on the stage
  * and a title beneath it, then what to go over, with the way on always in the same place at the bottom.
  */
-export function TestResult(props: {
-  attempt: TestAttempt;
-  result: Result;
-  busy: boolean;
-  error: string | null;
-  onAgain: () => void;
-  onDone: () => void;
-}) {
-  const { attempt, result, busy, error, onAgain, onDone } = props;
+export function TestResult(props: { attempt: TestAttempt; result: Result; error: string | null; onDone: () => void }) {
+  const { attempt, result, error, onDone } = props;
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => headingRef.current?.focus(), []);
   const wrong = result.mistakes.filter((mistake) => mistake.answer !== null);
@@ -167,16 +159,6 @@ export function TestResult(props: {
           </p>
         )}
         <div className={summary.actionsInner}>
-          {attempt.kind === 'practice' && (
-            <SecondaryButton
-              type="button"
-              className={`${summary.action} ${summary.secondary}`}
-              disabled={busy}
-              onClick={onAgain}
-            >
-              {t.onceMore}
-            </SecondaryButton>
-          )}
           <PrimaryButton type="button" className={summary.action} onClick={onDone}>
             {t.doneAction}
           </PrimaryButton>

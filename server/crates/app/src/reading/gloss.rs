@@ -12,10 +12,12 @@ use axum::http::HeaderMap;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use serde_json::value::RawValue;
+use slovar_core::cards::valid_headword;
 use slovar_core::reading::forms;
-use slovar_kit::input::Path;
-use slovar_kit::{App, At, Cx, Db, Error, Result, Settings, log, record, together};
-use std::collections::{BTreeMap, HashMap};
+use slovar_kit::input::{Path, Text};
+use slovar_kit::{App, At, Body as Sent, Cx, Db, Error, Result, Settings, log, record, together};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use tokio_postgres::types::Json as Jsonb;
 use uuid::Uuid;
@@ -222,6 +224,92 @@ fn demo(forms: &[String], language: CardLanguage, questions: usize) -> Answer {
         forms: forms.iter().map(gloss).collect(),
         questions: (1..=questions).map(question).collect(),
     }
+}
+
+// --- the words of a text worth learning (ADR 0105) ---
+
+/// One for about every fifteen words the text has, within these.
+const FEWEST_CHOSEN: usize = 5;
+const MOST_CHOSEN: usize = 20;
+const MOST_WITHOUT: usize = 500;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Choosing {
+    /// Not these: kept from the text already, or dropped again.
+    #[serde(default)]
+    without: Vec<Text<0, 64>>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub(super) struct Chosen {
+    /// Dictionary forms, small letters, in the text's order.
+    words: Vec<String>,
+}
+
+record! {
+    struct Glossed {
+        status: String, body: Jsonb<Vec<String>>, glossary: Jsonb<Box<RawValue>>, words: i32, level: Option<String>
+    }
+}
+
+/// What may be chosen: the text's dictionary forms whose meanings are written. A name has no part
+/// of speech, and is never a card.
+fn offered(body: &[String], glossary: &Glossary, without: &HashSet<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let entries = forms(body).into_iter().filter_map(|form| glossary.get(&form).map(|entry| (form, entry)));
+    let words = entries.filter(|(_, entry)| entry.p.as_deref().is_some_and(|pos| !pos.is_empty()));
+    let words = words.map(|(form, entry)| if entry.l.is_empty() { form } else { entry.l.to_lowercase() });
+    words
+        .filter(|word| word.len() <= 64 && valid_headword(word) && !without.contains(word))
+        .filter(|word| seen.insert(word.clone()))
+        .collect()
+}
+
+/// The words of my text most worth learning. Only named here: the app keeps them as cards in the
+/// text's deck, as it keeps a tapped word. What the model names that isn't offered is left out.
+pub(super) async fn choose_words(
+    mut cx: Cx,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Sent(body): Sent<Choosing>,
+) -> Result<Json<Chosen>> {
+    let provider = drafting::provider(&cx, &headers)?;
+    if body.without.len() > MOST_WITHOUT {
+        return Err(Error::invalid("invalid_request", "Invalid fields: without"));
+    }
+    const SQL: &str = "SELECT status, body, glossary, words, level FROM readings WHERE id = $1 AND owner_id = $2";
+    let text = cx.db.first::<Glossed>(SQL, &[&id, &cx.user.id]).await?.ok_or_else(super::not_found)?;
+    if text.status != "ready" {
+        return Err(Error::conflict("reading_not_ready", "Its meanings are not ready yet"));
+    }
+    let glossary: Glossary = serde_json::from_str(text.glossary.0.get()).map_err(|e| Error::internal(e.to_string()))?;
+    let without = body.without.iter().map(|word| word.trim().to_lowercase()).collect();
+    let words = offered(&text.body.0, &glossary, &without);
+    if words.is_empty() {
+        return Ok(Json(Chosen { words }));
+    }
+    let count = usize::try_from(text.words).unwrap_or(0).div_ceil(15).clamp(FEWEST_CHOSEN, MOST_CHOSEN);
+    let named = if provider == Provider::Demo {
+        longest(&words, count)
+    } else {
+        let level = text.level.as_deref().unwrap_or("B1");
+        let system = include_str!("../decks/prompts/choose.txt");
+        let system = system.replace("{COUNT}", &count.to_string()).replace("{LEVEL}", level);
+        let prompt =
+            format!("<text>\n{}\n</text>\n\n<words>\n{}\n</words>", text.body.0.join("\n\n"), words.join("\n"));
+        let (app, settings) = (cx.app.clone(), cx.settings.clone());
+        let chosen: Chosen = cx.outside(ai::json(&app, &settings, &system, &prompt)).await?;
+        chosen.words.iter().map(|word| word.trim().to_lowercase()).collect()
+    };
+    Ok(Json(Chosen { words: words.into_iter().filter(|word| named.contains(word)).take(count).collect() }))
+}
+
+/// No model in the demo: the longest words, which are rarely the everyday ones.
+fn longest(words: &[String], count: usize) -> HashSet<String> {
+    let mut words = words.to_vec();
+    words.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+    words.into_iter().take(count).collect()
 }
 
 // --- a question's own words ---
