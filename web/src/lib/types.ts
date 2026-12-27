@@ -599,14 +599,6 @@ export interface TestResultRow {
   name: string;
   is_me: boolean;
   score: TestScore | null;
-  /** Their latest finished practice: only for whoever sets the tests (ADR 0106). */
-  practice?: TestAttemptSummary | null;
-}
-
-/** What one member did at a test, for whoever sets the tests: newest first. */
-export interface TestMemberResults {
-  name: string;
-  attempts: (TestAttemptSummary & { mistakes: NonNullable<TestAttempt['result']>['mistakes'] })[];
 }
 
 export interface TestDetail {

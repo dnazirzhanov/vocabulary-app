@@ -140,16 +140,14 @@ class Class:
         result: dict[str, Any] = response.json()
         return result
 
-    def take(
-        self, user: str, wrong: int = 0, kind: str = "test", moment: datetime = NOW
-    ) -> dict[str, Any]:
+    def take(self, user: str, wrong: int = 0, kind: str = "test") -> dict[str, Any]:
         """Answers every word, the first `wrong` of them wrongly."""
-        attempt: dict[str, Any] = self.start(user, kind, moment).json()
+        attempt: dict[str, Any] = self.start(user, kind).json()
         count = 0
         while attempt["question"]:
             right = right_word(attempt["id"], attempt["question"]["id"])
             text = "zzz" if count < wrong else right
-            attempt = self.answer(attempt, text, user, moment)
+            attempt = self.answer(attempt, text, user)
             count += 1
         return attempt
 
@@ -700,7 +698,7 @@ def test_results_are_open_to_the_group_without_ranking(client: TestClient) -> No
     assert listed["decks"][0]["mine"] == {"correct": 1, "total": 5, "passed": False}
 
 
-def test_practice_is_unlimited_and_never_a_test_result(client: TestClient) -> None:
+def test_practice_is_private_and_unlimited(client: TestClient) -> None:
     room = Class(client, ["setback", "bargain"])
     room.save()  # not even opened: practice needs only a saved test
     for _ in range(3):
@@ -714,73 +712,6 @@ def test_practice_is_unlimited_and_never_a_test_result(client: TestClient) -> No
         client.get(f"/api/groups/{room.group_id}/board", headers=as_("olga")).json()["latest_test"]
         is None
     )
-
-
-def test_the_owner_sees_who_only_practised_and_the_group_does_not(client: TestClient) -> None:
-    """27 December 2026: students practised instead of taking the test, and their teacher saw
-    nothing of it (ADR 0106)."""
-    room = Class(client, ["setback", "bargain", "harvest"])
-    room.save()
-    room.take("pavel", wrong=2, kind="practice")
-    room.take("pavel", wrong=1, kind="practice", moment=NOW + timedelta(minutes=1))
-    room.start("ivan", "practice")  # unfinished: nothing to show yet
-
-    def practices(user: str) -> dict[str, Any]:
-        return {row["name"]: row["practice"] for row in room.detail(user)["not_taken"]}
-
-    seen = practices("olga")
-    assert (seen["Павел"]["correct"], seen["Павел"]["total"]) == (2, 3)
-    assert (seen["Павел"]["kind"], seen["Павел"]["passed"]) == ("practice", None)
-    assert seen["Иван"] is None
-    assert set(practices("ivan").values()) == {None}
-
-
-def _member_id(room: Class, name: str) -> str:
-    detail = room.detail("olga")
-    rows = detail["passed"] + detail["failed"] + detail["not_taken"]
-    return str(next(row["member_id"] for row in rows if row["name"] == name))
-
-
-def test_the_owner_opens_a_members_attempts_with_their_mistakes(client: TestClient) -> None:
-    room = Class(client, ["setback", "bargain", "harvest"])
-    room.save()
-    room.take("pavel", wrong=2, kind="practice")
-    room.open()
-    room.take("pavel", wrong=1)
-    room.take("ivan")
-    url = f"{room.url}/members/{_member_id(room, 'Павел')}"
-    got = client.get(url, headers=as_("olga", NOW + timedelta(minutes=1)))
-    assert got.status_code == 200, got.text
-    assert got.json()["name"] == "Павел"
-    by_kind = {attempt["kind"]: attempt for attempt in got.json()["attempts"]}
-    assert len(got.json()["attempts"]) == 2
-    assert (by_kind["test"]["correct"], by_kind["practice"]["correct"]) == (2, 1)
-    assert [m["answer"] for m in by_kind["test"]["mistakes"]] == ["zzz"]
-    assert len(by_kind["practice"]["mistakes"]) == 2
-    assert by_kind["test"]["mistakes"][0]["word"] in {"setback", "bargain", "harvest"}
-
-
-def test_only_whoever_sets_the_tests_opens_a_members_attempts(client: TestClient) -> None:
-    room = Class(client, ["setback"])
-    room.ready()
-    room.take("pavel")
-    pavel = _member_id(room, "Павел")
-    for user in ("ivan", "pavel"):
-        assert client.get(f"{room.url}/members/{pavel}", headers=as_(user)).status_code == 403
-    assert client.get(f"{room.url}/members/{pavel}", headers=as_("stranger")).status_code == 404
-    # Someone from another group is not found through this one, though both have the same owner.
-    other = client.post("/api/groups", json={"name": "8А"}, headers=as_("olga")).json()
-    client.post(
-        f"/api/groups/join/{other['invite_code']}", headers=named(client, as_("zoya"), "Зоя")
-    )
-    with get_sessionmaker()() as db:
-        outsider = db.scalar(
-            select(GroupMember.id).where(
-                GroupMember.group_id == other["id"], GroupMember.role == "member"
-            )
-        )
-    assert outsider is not None
-    assert client.get(f"{room.url}/members/{outsider}", headers=as_("olga")).status_code == 404
 
 
 def test_an_unfinished_practice_resumes(client: TestClient) -> None:

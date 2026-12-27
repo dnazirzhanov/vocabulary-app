@@ -1,19 +1,18 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, describeError } from '../lib/api.ts';
-import { attemptTime, clockText, scoreText, verdictText } from '../lib/groupTests.ts';
+import { clockText, scoreText, verdictText } from '../lib/groupTests.ts';
 import { wordsLabel } from '../lib/pace.ts';
 import { useAsyncAction } from '../lib/useAsyncAction.ts';
 import type { TestAttempt, TestAttemptKind, TestAttemptSummary, TestDetail, TestResultRow } from '../lib/types.ts';
 import { Dialog } from '../ui/Dialog.tsx';
-import { BackIcon, ForwardIcon } from '../ui/icons.tsx';
+import { BackIcon } from '../ui/icons.tsx';
 import { PrimaryButton } from '../ui/PrimaryButton.tsx';
 import shared from '../groups/Groups.module.css';
 import report from '../groups/Group.module.css';
-import { MemberResults } from './MemberResults.tsx';
 import { TestSetup } from './TestSetup.tsx';
 import { useSecondsLeft } from './useSecondsLeft.ts';
 import styles from './Tests.module.css';
-import { t } from '../i18n/index.ts';
+import { t, uiLanguage } from '../i18n/index.ts';
 
 // Results arrive as students finish, and a closed test opens: everyone in the room sees it soon.
 const REFRESH_MS = 30_000;
@@ -28,14 +27,12 @@ interface DeckTestScreenProps {
 /**
  * One deck's test (ADR 0046): one main action for where things stand, and below it who passed, who
  * didn't and who hasn't taken it yet, by name under the report's headings. Never ranked, nothing red.
- * Whoever sets the tests also sees who only practised, and opens a name for its attempts (ADR 0106).
  */
 export function DeckTestScreen({ groupId, deckId, onRun, onBack }: DeckTestScreenProps) {
   const [detail, setDetail] = useState<TestDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [setting, setSetting] = useState(false);
   const [starting, setStarting] = useState(false);
-  const [person, setPerson] = useState<TestResultRow | null>(null);
   const { run, busy, error } = useAsyncAction();
   const headingRef = useRef<HTMLHeadingElement>(null);
 
@@ -135,7 +132,6 @@ export function DeckTestScreen({ groupId, deckId, onRun, onBack }: DeckTestScree
   } else {
     main = <p className={styles.state}>{t.theTestIsnTOpenYet}</p>;
   }
-  const onPerson = manager ? setPerson : undefined;
   const openIsMain = Boolean(test && !test.is_open && manager && !running && !mine.score);
 
   return (
@@ -186,7 +182,6 @@ export function DeckTestScreen({ groupId, deckId, onRun, onBack }: DeckTestScree
                 </button>
               </div>
             )}
-            {test && !running && !manager && <p className={shared.note}>{t.practiceIsNotTheTest}</p>}
             {error && (
               <p className={shared.problem} role="alert">
                 {error}
@@ -194,24 +189,10 @@ export function DeckTestScreen({ groupId, deckId, onRun, onBack }: DeckTestScree
             )}
           </div>
 
-          <Results
-            title={t.passedIt}
-            state="done"
-            rows={detail.passed}
-            passPercent={test?.pass_percent ?? null}
-            onPerson={onPerson}
-          />
-          <Results
-            title={t.didnTPass}
-            state="missed"
-            rows={detail.failed}
-            passPercent={test?.pass_percent ?? null}
-            onPerson={onPerson}
-          />
-          {/* Nobody is behind on a test that has never been open; who practised still shows. */}
-          {(test?.is_open ||
-            detail.passed.length + detail.failed.length > 0 ||
-            detail.not_taken.some((row) => row.practice)) && <NotTaken rows={detail.not_taken} onPerson={onPerson} />}
+          <Results title={t.passedIt} state="done" rows={detail.passed} passPercent={test?.pass_percent ?? null} />
+          <Results title={t.didnTPass} state="missed" rows={detail.failed} passPercent={test?.pass_percent ?? null} />
+          {/* Nobody is behind on a test that has never been open. */}
+          {(test?.is_open || detail.passed.length + detail.failed.length > 0) && <NotTaken rows={detail.not_taken} />}
           <History
             attempts={mine.history ?? []}
             busy={busy}
@@ -235,9 +216,6 @@ export function DeckTestScreen({ groupId, deckId, onRun, onBack }: DeckTestScree
             {t.cancel}
           </button>
         </div>
-      </Dialog>
-      <Dialog open={person !== null} onClose={() => setPerson(null)} title={person?.name}>
-        {person && <MemberResults groupId={groupId} deckId={deckId} memberId={person.member_id} />}
       </Dialog>
       {setting && (
         <TestSetup
@@ -267,7 +245,7 @@ function History(props: { attempts: TestAttemptSummary[]; busy: boolean; onOpen:
         {attempts.map((a) => (
           <li key={a.id}>
             <button type="button" className={styles.historyRow} disabled={busy} onClick={() => onOpen(a.id)}>
-              <span className={styles.historyWhen}>{attemptTime(a.finished_at)}</span>
+              <span className={styles.historyWhen}>{when(a.finished_at)}</span>
               <span className={styles.historyKind}>{a.kind === 'test' ? t.test : t.practice}</span>
               <span className={styles.historyScore}>{scoreText(a)}</span>
               {a.passed !== null && <span className={styles.historyVerdict}>{verdictText(a.passed)}</span>}
@@ -279,22 +257,29 @@ function History(props: { attempts: TestAttemptSummary[]; busy: boolean; onOpen:
   );
 }
 
+function when(iso: string): string {
+  const d = new Date(iso);
+  return `${d.toLocaleDateString(uiLanguage, { day: 'numeric', month: 'short' })}, ${d.toLocaleTimeString(uiLanguage, {
+    hour: '2-digit',
+    minute: '2-digit',
+  })}`;
+}
+
 /** One card, a quiet row a person: their name, and their score as a bar and in words. */
 function Results(props: {
   title: string;
   state: 'done' | 'missed';
   rows: TestResultRow[];
   passPercent: number | null;
-  onPerson?: (row: TestResultRow) => void;
 }) {
-  const { title, state, rows, passPercent, onPerson } = props;
+  const { title, state, rows, passPercent } = props;
   if (rows.length === 0) return null;
   return (
     <section aria-label={title} className={styles.results}>
       <ResultsTitle title={title} state={state} count={rows.length} />
       <ul className={styles.roster}>
         {rows.map((row) => (
-          <Person key={row.member_id} row={row} onPerson={onPerson}>
+          <li key={row.member_id} data-me={row.is_me || undefined} className={styles.person}>
             <Name row={row} />
             {row.score && (
               <>
@@ -306,7 +291,7 @@ function Results(props: {
                 <span className={styles.score}>{scoreText(row.score)}</span>
               </>
             )}
-          </Person>
+          </li>
         ))}
       </ul>
     </section>
@@ -314,8 +299,7 @@ function Results(props: {
 }
 
 /** No score to line up, so names run on in one card: a whole class waiting stays short. */
-function NotTaken(props: { rows: TestResultRow[]; onPerson?: (row: TestResultRow) => void }) {
-  const { rows, onPerson } = props;
+function NotTaken({ rows }: { rows: TestResultRow[] }) {
   if (rows.length === 0) return null;
   const title = t.havenTTakenIt;
   return (
@@ -323,36 +307,12 @@ function NotTaken(props: { rows: TestResultRow[]; onPerson?: (row: TestResultRow
       <ResultsTitle title={title} state="off" count={rows.length} />
       <ul className={styles.roster}>
         {rows.map((row) => (
-          <Person key={row.member_id} row={row} onPerson={onPerson}>
+          <li key={row.member_id} className={styles.person}>
             <Name row={row} />
-          </Person>
+          </li>
         ))}
       </ul>
     </section>
-  );
-}
-
-/** A row; for whoever sets the tests, a way into what that person did, once there is something. */
-function Person(props: { row: TestResultRow; onPerson?: (row: TestResultRow) => void; children: ReactNode }) {
-  const { row, onPerson, children } = props;
-  return (
-    <li data-me={row.is_me || undefined} className={styles.person}>
-      {onPerson && (row.score || row.practice) ? (
-        <button
-          type="button"
-          className={styles.personRow}
-          data-scored={!!row.score || undefined}
-          onClick={() => onPerson(row)}
-        >
-          {children}
-          <ForwardIcon aria-hidden="true" />
-        </button>
-      ) : (
-        <div className={styles.personRow} data-scored={!!row.score || undefined}>
-          {children}
-        </div>
-      )}
-    </li>
   );
 }
 
@@ -378,11 +338,6 @@ function NameText({ row }: { row: TestResultRow }) {
     <span className={styles.name}>
       {row.name}
       {row.is_me && <span className={report.me}>{t.you}</span>}
-      {!row.score && row.practice && (
-        <small className={styles.practised}>
-          {t.practice} · {scoreText(row.practice)}
-        </small>
-      )}
     </span>
   );
 }

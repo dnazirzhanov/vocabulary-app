@@ -1,6 +1,6 @@
 /** A group's spelling tests (ADR 0046): what the screens say about them, and the running clock. */
 import type { TestScore } from './types.ts';
-import { t, uiLanguage } from '../i18n/index.ts';
+import { t } from '../i18n/index.ts';
 
 /** Whole seconds until a deadline, never below zero. */
 export function secondsLeft(deadline: string, now: Date): number {
@@ -24,15 +24,6 @@ export const scoreText = (score: Pick<TestScore, 'correct' | 'total'>): string =
   `${t.of(score.correct, score.total)} · ${percentOf(score.correct, score.total)}%`;
 
 export const verdictText = (passed: boolean): string => (passed ? t.passed : t.notPassed);
-
-/** When an attempt was handed in, by this device's clock. */
-export function attemptTime(iso: string): string {
-  const d = new Date(iso);
-  return `${d.toLocaleDateString(uiLanguage, { day: 'numeric', month: 'short' })}, ${d.toLocaleTimeString(uiLanguage, {
-    hour: '2-digit',
-    minute: '2-digit',
-  })}`;
-}
 
 export interface RunningTest {
   groupId: string;

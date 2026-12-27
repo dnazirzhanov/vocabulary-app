@@ -739,7 +739,6 @@ export const ky: Messages = {
   mistakes: 'Каталар',
   skipped: 'Өткөрүлдү',
   notReached: 'Үлгүрбөдүңүз',
-  practiceIsNotTheTest: 'Машыгуу — бул тест эмес. Анын жыйынтыгын сиз жана топтун ээси көрөт.',
   onceMore: 'Дагы бир жолу',
   doneAction: 'Даяр',
   theTestHasChangedStartAgain: 'Тест өзгөрдү. Кайрадан баштаңыз.',

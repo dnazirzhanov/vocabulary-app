@@ -740,7 +740,6 @@ export const en: Messages = {
   mistakes: 'Mistakes',
   skipped: 'Skipped',
   notReached: 'Not reached',
-  practiceIsNotTheTest: 'Practice is not the test. You and the group’s owner see its result.',
   onceMore: 'Once more',
   doneAction: 'Done',
   theTestHasChangedStartAgain: 'The test has changed. Start again.',

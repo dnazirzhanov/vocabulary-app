@@ -739,7 +739,6 @@ export const tg: Messages = {
   mistakes: 'Хатоҳо',
   skipped: 'Гузашта',
   notReached: 'Нарасид',
-  practiceIsNotTheTest: 'Машқ санҷиш нест. Натиҷаи онро шумо ва соҳиби гурӯҳ мебинед.',
   onceMore: 'Боз як бор',
   doneAction: 'Тайёр',
   theTestHasChangedStartAgain: 'Санҷиш тағйир ёфт. Аз нав оғоз кунед.',

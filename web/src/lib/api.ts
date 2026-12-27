@@ -48,7 +48,6 @@ import type {
   TestAttempt,
   TestAttemptKind,
   TestDetail,
-  TestMemberResults,
   TestSettings,
   TestSetupInfo,
 } from './types.ts';
@@ -300,8 +299,6 @@ export const api = {
   /** A group's spelling tests (ADR 0046). */
   groupTests: (groupId: string) => request<GroupTests>('GET', `/groups/${groupId}/tests`),
   testDetail: (groupId: string, deckId: string) => request<TestDetail>('GET', `/groups/${groupId}/tests/${deckId}`),
-  testMember: (groupId: string, deckId: string, memberId: string) =>
-    request<TestMemberResults>('GET', `/groups/${groupId}/tests/${deckId}/members/${memberId}`),
   testSetup: (groupId: string, deckId: string) =>
     request<TestSetupInfo>('GET', `/groups/${groupId}/tests/${deckId}/setup`),
   saveTest: (groupId: string, deckId: string, settings: TestSettings) =>

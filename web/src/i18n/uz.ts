@@ -741,7 +741,6 @@ export const uz: Messages = {
   mistakes: 'Xatolar',
   skipped: 'O‘tkazildi',
   notReached: 'Ulgurilmadi',
-  practiceIsNotTheTest: 'Mashq — bu test emas. Uning natijasini siz va guruh egasi ko‘radi.',
   onceMore: 'Yana bir bor',
   doneAction: 'Tayyor',
   theTestHasChangedStartAgain: 'Test o‘zgardi. Qaytadan boshlang.',

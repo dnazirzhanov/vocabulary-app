@@ -326,15 +326,14 @@ test('someone who starts and never comes back still gets a result', async ({ pag
   await expect(page.getByRole('region', { name: 'Не сдали' }).getByRole('listitem')).toHaveText(['Анна0 из 10 · 0%']);
 });
 
-test('practice shows its mistakes, to the owner too, and not to the group', async ({ page, context, browser }) => {
+test('practice stays private and shows its mistakes', async ({ page, context, browser }) => {
   const group = await ownerGroup(context, 3);
   await context.request.put(`/api/groups/${group.id}/tests/${group.deckId}`, { data: {} });
 
   const anna = await member(browser, group.code, 'Анна');
   const annaPage = await anna.newPage();
   await openDeckTest(annaPage);
-  // Practice needs only a saved test; the timed one is still closed, and the page says which is which.
-  await expect(annaPage.getByText('Тренировка — это не тест.', { exact: false })).toBeVisible();
+  // Practice needs only a saved test; the timed one is still closed.
   await button(annaPage, 'Тренировка').click();
   await expect(annaPage.getByRole('timer')).toHaveCount(0);
   await expect(annaPage.locator('[data-spelling]').getByText(/^Тренировка · слово 1 из \d+$/)).toBeVisible();
@@ -350,29 +349,12 @@ test('practice shows its mistakes, to the owner too, and not to the group', asyn
   await answerAll(annaPage, ['неудача']);
   await button(annaPage, 'Готово').click();
 
-  // The owner sees it before the test is even open, apart from real results, with every mistake.
+  // The group knows nothing of it.
   await openDeckTest(page);
-  const waiting = page.getByRole('region', { name: 'Ещё не проходили' });
-  await expect(waiting.getByRole('listitem')).toContainText(['Тренировка · 2 из 3 · 66%']);
+  await button(page, 'Открыть тест').click();
+  await expect(page.getByRole('region', { name: 'Ещё не проходили' }).getByRole('listitem')).toHaveText(['Анна']);
   await expect(page.getByRole('region', { name: 'Сдали', exact: true })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Не сдали' })).toHaveCount(0);
-  await waiting.getByRole('button', { name: /Анна/ }).click();
-  const anna1 = page.getByRole('dialog', { name: 'Анна' });
-  await expect(anna1.getByText('2 из 3 · 66%')).toHaveCount(2);
-  await expect(anna1.getByRole('list', { name: 'Ошибки' })).toHaveCount(1); // the newest is open
-  await expect(anna1.getByRole('list', { name: 'Ошибки' })).toContainText('setback');
-  await anna1.getByRole('button', { name: 'Закрыть' }).click();
-  await expect(anna1).toHaveCount(0);
-
-  // The rest of the group knows nothing of it.
-  await button(page, 'Открыть тест').click();
-  const boris = await member(browser, group.code, 'Борис');
-  const borisPage = await boris.newPage();
-  await openDeckTest(borisPage);
-  const seen = borisPage.getByRole('region', { name: 'Ещё не проходили' });
-  await expect(seen.getByRole('listitem')).toHaveText([/Борис/, 'Анна']);
-  await expect(seen.getByRole('button')).toHaveCount(0);
-  await boris.close();
   await anna.close();
 });
 

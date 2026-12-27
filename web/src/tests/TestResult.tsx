@@ -1,4 +1,5 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
+import { differences } from '../lib/spelling.ts';
 import { percentOf, scoreText } from '../lib/groupTests.ts';
 import type { TestAttempt } from '../lib/types.ts';
 import summary from '../summary/SessionSummary.module.css';
@@ -7,7 +8,6 @@ import { RepeatIcon } from '../ui/icons.tsx';
 import { PrimaryButton } from '../ui/PrimaryButton.tsx';
 import { SecondaryButton } from '../ui/SecondaryButton.tsx';
 import styles from './TestResult.module.css';
-import { Written } from './Written.tsx';
 import { t } from '../i18n/index.ts';
 
 type Result = NonNullable<TestAttempt['result']>;
@@ -95,7 +95,12 @@ function Group(props: { title: string; words: Mistake[]; icon?: ReactNode }) {
               <span className={summary.translation}>{mistake.translation}</span>
               {mistake.answer !== null && (
                 <span className={styles.written}>
-                  {t.youWrote} <Written answer={mistake.answer} word={mistake.word} />
+                  {t.youWrote}{' '}
+                  <span lang="en">
+                    {differences(mistake.answer, mistake.word).map(({ letter, differs }, index) =>
+                      differs ? <mark key={index}>{letter}</mark> : <span key={index}>{letter}</span>,
+                    )}
+                  </span>
                 </span>
               )}
             </span>
