@@ -738,6 +738,7 @@ export const kk: Messages = {
   mistakes: 'Қателер',
   skipped: 'Өткізілді',
   notReached: 'Үлгермедіңіз',
+  practiceIsNotTheTest: 'Жаттығу — бұл тест емес. Оның нәтижесін сіз және топ иесі көреді.',
   onceMore: 'Тағы бір рет',
   doneAction: 'Дайын',
   theTestHasChangedStartAgain: 'Тест өзгерді. Қайтадан бастаңыз.',

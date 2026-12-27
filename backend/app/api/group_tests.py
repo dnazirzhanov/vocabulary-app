@@ -9,6 +9,7 @@ from app.core.auth import CurrentUser, DbSession
 from app.core.clock import Now
 from app.schemas.group_tests import (
     AnswerIn,
+    MemberResultsOut,
     OpenTestIn,
     SaveAnswerIn,
     SaveTestIn,
@@ -63,6 +64,14 @@ def start_attempt(
 ) -> TestAttemptOut:
     """Starts, or returns the attempt already running, so it is safe to repeat."""
     return group_tests.start_attempt(db, user, group_id, deck_id, body.kind, now)
+
+
+@router.get("/groups/{group_id}/tests/{deck_id}/members/{member_id}")
+def member_results(
+    group_id: UUID, deck_id: str, member_id: UUID, user: CurrentUser, db: DbSession, now: Now
+) -> MemberResultsOut:
+    """Every attempt a member finished, with its mistakes: for whoever sets the tests."""
+    return group_tests.member_results(db, user, group_id, deck_id, member_id, now)
 
 
 @router.get("/test-attempts/{attempt_id}")
