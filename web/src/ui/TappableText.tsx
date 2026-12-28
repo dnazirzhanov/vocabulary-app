@@ -52,7 +52,6 @@ export function TappableText({
   as: Tag = 'p',
   marked = 0,
   markClassName,
-  wordClass,
 }: {
   text: string;
   kind: Kind;
@@ -62,8 +61,6 @@ export function TappableText({
   /** The first this many words carry `markClassName`: shadowing lights them up as they are said. */
   marked?: number;
   markClassName?: string;
-  /** A word's own class by its place in the text: how it was said (ADR 0110). */
-  wordClass?: (start: number, end: number) => string | undefined;
 }) {
   const [tapped, setTapped] = useState<Tapped | null>(null);
   const close = useCallback(() => setTapped(null), []);
@@ -88,9 +85,7 @@ export function TappableText({
             <button
               key={i}
               type="button"
-              className={[styles.word, word < marked && markClassName, wordClass?.(piece.start, piece.end)]
-                .filter(Boolean)
-                .join(' ')}
+              className={word < marked && markClassName ? `${styles.word} ${markClassName}` : styles.word}
               aria-expanded={tapped?.anchor !== undefined && tapped.form === piece.key}
               onClick={(e) => open(piece.text, piece.key!, e.currentTarget)}
             >

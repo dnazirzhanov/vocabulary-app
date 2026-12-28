@@ -67,14 +67,22 @@ SENTENCE = _sentence(
 )
 
 
-def _sounds(*phones: tuple[str, str, int]) -> dict[str, Any]:
+def _sounds(*phones: tuple[str, str, int], letters: str = "") -> dict[str, Any]:
     phone = [{"lab": lab, "rec": rec, "is_err": err} for lab, rec, err in phones]
-    return {"eof": 1, "result": {"overall": 70, "details": {"word": [{"phone": phone}]}}}
+    return {
+        "eof": 1,
+        "result": {
+            "overall": 70,
+            "details": {"word": [{"phone": phone, "phoneme": {"letters": letters}}]},
+        },
+    }
 
 
 WORDS = {
     "think": _sounds(("#", "ax", 1), ("th", "s", 3), ("ih", "ih", 0), ("ng", "ng", 0)),
-    "west": _sounds(("w", "v", 3), ("eh", "eh", 0), ("s", "#", 2), ("t", "t", 0)),
+    "west": _sounds(
+        ("w", "v", 3), ("eh", "eh", 0), ("s", "#", 2), ("t", "t", 0), letters="w_e_s_t"
+    ),
 }
 
 
@@ -341,7 +349,12 @@ def test_an_open_answer_goes_from_the_recording_to_the_feedback_page(
     # Our fluency score stays ours: Chivox's is on another scale.
     assert found["evidence"]["fluency"]["azure_fluency"] is None
     west = next(w for w in found["pronunciation_words"] if w["word"] == "west")
-    assert west["phonemes"][0] == {"phoneme": "w", "accuracy_score": 0.0, "heard": "v"}
+    assert west["phonemes"][0] == {
+        "phoneme": "w",
+        "accuracy_score": 0.0,
+        "heard": "v",
+        "letters": "w",
+    }
     assert "heard" not in west["phonemes"][1]
 
 
@@ -385,11 +398,11 @@ def test_a_words_sounds_only_for_a_word_of_the_sentence(
 ) -> None:
     ex = _seed_exercise("chivox-2")
     times = {"start_ms": 300, "end_ms": 580}
-    monkeypatch.setitem(WORDS, "world", _sounds(("w", "v", 3), ("er", "er", 0)))
+    monkeypatch.setitem(WORDS, "world", _sounds(("w", "v", 3), ("er", "er", 0), letters="w_orl_d"))
     resp = _say(client, f"{ex.id}/sentences/0/sounds", word="world", **times)
     assert resp.json()["sounds"] == [
-        {"phoneme": "w", "right": False, "heard": "v"},
-        {"phoneme": "ɜː", "right": True, "heard": None},
+        {"phoneme": "w", "letters": None, "right": False, "heard": "v"},
+        {"phoneme": "ɜː", "letters": None, "right": True, "heard": None},
     ]
     refused = _say(client, f"{ex.id}/sentences/0/sounds", word="other", **times)
     assert refused.json()["error"]["code"] == "word_not_found"

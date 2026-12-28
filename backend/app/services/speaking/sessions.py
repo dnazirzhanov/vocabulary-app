@@ -314,6 +314,7 @@ def _to_assessment_out(
                     phoneme=p["phoneme"],
                     accuracy_score=p["accuracy_score"],
                     heard=p.get("heard"),
+                    letters=p.get("letters"),
                 )
                 for p in (w.get("phonemes") or [])
             ],

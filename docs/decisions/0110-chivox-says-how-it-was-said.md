@@ -11,8 +11,11 @@ Chivox names the sound: for "think" said as "sink" it answers θ → s.
 - **Speaking:** the pronunciation part comes from Chivox (`services/speaking/chivox.py`). Whisper, grammar,
   vocabulary, coherence and our own fluency measure stay. **Azure takes over by itself** when Chivox is off, busy,
   expired or down, so the trial's end breaks nothing.
-- **Shadowing:** a sentence just said gets a score, its weak words are underlined, and the two weakest have their
-  sounds named. The score comes first, the sounds a few seconds later. If scoring fails, the practice goes on.
+- **Shadowing:** the result of a sentence just said takes the screen over, as it is what the practice is for (the
+  owner, 28 December: «it's very small, it's not the main focus»). The score; the sentence large, every word
+  coloured; and **one word to fix**, the worst, already open: its wrong letters marked, the sound heard beside the
+  one needed, one line on how to make it, and both ways of saying it to hear. Other words open on a tap. The score
+  comes first, the sounds of up to three weak words a few seconds later. Speaking's feedback shows the same. If scoring fails, the practice goes on.
   «Говорить вместе» is not scored: the whole part can last minutes.
 - **Two steps.** `en.sent.pron` scores a sentence and its words but not the sounds; `en.word.pron` names the sounds
   of one word. So the weakest words are cut out of the recording and asked about one at a time.

@@ -36,6 +36,8 @@ class PhonemeScore:
     accuracy_score: float
     # Chivox (ADR 0110): the sound heard instead, "" when it was left out; None: right or unknown.
     heard: str | None = None
+    # The word's letters that make this sound («th»), when known.
+    letters: str | None = None
 
 
 @dataclass(frozen=True)

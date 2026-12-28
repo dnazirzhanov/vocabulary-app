@@ -325,6 +325,7 @@ def run_assess_job(
                             "phoneme": p.phoneme,
                             "accuracy_score": p.accuracy_score,
                             **({"heard": p.heard} if p.heard is not None else {}),
+                            **({"letters": p.letters} if p.letters else {}),
                         }
                         for p in w.phonemes
                     ],

@@ -262,7 +262,10 @@ def word_sounds(
     except PronunciationError as exc:
         raise _scoring_error(exc) from exc
     return WordSoundsOut(
-        sounds=[SoundOut(phoneme=p.phoneme, right=p.heard is None, heard=p.heard) for p in named]
+        sounds=[
+            SoundOut(phoneme=p.phoneme, letters=p.letters, right=p.heard is None, heard=p.heard)
+            for p in named
+        ]
     )
 
 

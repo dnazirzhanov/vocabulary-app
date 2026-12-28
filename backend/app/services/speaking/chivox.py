@@ -182,10 +182,15 @@ def sounds(
     details = data["result"].get("details")
     found = details.get("word") if isinstance(details, dict) else None
     phones = found[0].get("phone") if found else None
+    spelled = (found[0].get("phoneme") or {}).get("letters") if found else None
     if not isinstance(phones, list):
         raise PronunciationError("bad_response", "Chivox returned no sounds.")
     # An extra sound ("#" expected) is usually a neighbour's, at the edge of the cut.
     said = [p for p in phones if str(p.get("lab", "#")) != "#"]
+    letters = str(spelled or "").split("_")
+    # Only when they spell this very word, one group to a sound: else none is shown.
+    if len(letters) != len(said) or "".join(letters).lower() != word.lower():
+        letters = []
     named = []
     for at, phone in enumerate(said):
         heard = str(phone.get("rec") or "#")
@@ -199,6 +204,7 @@ def sounds(
                 # Chivox says right or wrong here, not how much; `heard` tells the screen that.
                 accuracy_score=0.0 if wrong else 100.0,
                 heard=("" if heard == "#" else _ipa(heard)) if wrong else None,
+                letters=letters[at] if letters else None,
             )
         )
     # Most of the word wrong isn't a mistake to teach but a recording it couldn't follow.

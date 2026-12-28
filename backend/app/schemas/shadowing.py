@@ -126,6 +126,8 @@ class SentenceScoreOut(BaseModel):
 
 class SoundOut(BaseModel):
     phoneme: str
+    # The word's letters that make this sound, when known.
+    letters: str | None
     right: bool
     # The sound heard instead, "" when it was left out.
     heard: str | None

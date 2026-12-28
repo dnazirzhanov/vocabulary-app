@@ -378,7 +378,9 @@ test('sentence by sentence: listen, your turn, compare; finishing counts as done
     .toBe(1);
 });
 
-test('a sentence just said gets a score, its weak words are marked and their sounds named', async ({ page }) => {
+test('a sentence just said gets a score, its words are coloured, the worst one opened with what to fix', async ({
+  page,
+}) => {
   await page.request.post('/api/shadowing/exercises', {
     data: {
       youtube_id: VIDEO,
@@ -414,9 +416,10 @@ test('a sentence just said gets a score, its weak words are marked and their sou
     const url = route.request().url();
     asked.push(url.replace(/.*sentences/, ''));
     const sounds = [
-      { phoneme: 'θ', right: false, heard: 's' },
-      { phoneme: 'ɪ', right: true, heard: null },
-      { phoneme: 'k', right: false, heard: '' },
+      { phoneme: 'θ', letters: 'th', right: false, heard: 's' },
+      { phoneme: 'ɪ', letters: 'i', right: true, heard: null },
+      { phoneme: 'ŋ', letters: 'n', right: true, heard: null },
+      { phoneme: 'k', letters: 'k', right: true, heard: null },
     ];
     const reply = url.endsWith('/sounds') ? { status: 200, body: { sounds } } : answer;
     return route.fulfill({
@@ -432,21 +435,31 @@ test('a sentence just said gets a score, its weak words are marked and their sou
   await page.getByRole('button', { name: 'Твоя очередь' }).click();
   await page.getByRole('button', { name: 'Стоп' }).click();
 
-  const said = page.getByRole('status').filter({ hasText: 'Произношение' });
-  await expect(said).toContainText('61%');
-  await expect(said).toContainText('think нужно [θ], слышно [s]звук [k] пропал');
+  const said = page.getByRole('region', { name: 'Произношение' });
+  await expect(said.getByRole('status')).toContainText('61');
+  await expect(said).toContainText('Начни со слова «think»');
+  const tone = (name: string) => said.getByRole('button', { name }).getAttribute('data-tone');
+  expect(await Promise.all(['I 100%', 'think 40%', 'it’s 70%', 'west 90%'].map(tone))).toEqual([
+    'good',
+    'poor',
+    'fair',
+    'good',
+  ]);
+  // The worst word is open by itself: the wrong letters, what was heard, what is needed, how.
+  const fix = page.getByRole('region', { name: 'think' });
+  await expect(fix).toContainText('Слышноsкак в sun→Нужноθ'); // no «as in think» for «think»
+  await expect(fix.getByText('th', { exact: true })).toBeVisible();
+  await expect(fix).toContainText('Кончик языка между зубами');
   expect(asked).toEqual(['/0/score', '/0/sounds']); // only the weak word is asked about
-  const mark = (text: string) =>
-    page
-      .getByRole('button', { name: text, exact: true })
-      .evaluate((e) => /_(fair|poor)_/.exec(e.className)?.[1] ?? null);
-  const drawn = ['think', 'it', 's', 'west']; // «it’s» is drawn as two words
-  expect(await Promise.all(drawn.map(mark))).toEqual(['poor', 'fair', 'fair', null]);
   // The next step stays in view, above the tab bar.
   const next = (await page.getByRole('button', { name: 'Дальше' }).boundingBox())!;
   const tabs = (await page.getByRole('navigation').boundingBox())!;
   expect(next.y + next.height).toBeLessThanOrEqual(tabs.y);
-  await page.screenshot({ path: test.info().outputPath('score.png') });
+  await page.screenshot({ path: test.info().outputPath('score.png'), fullPage: true });
+  // Any word opens on a tap.
+  await said.getByRole('button', { name: 'west 90%' }).click();
+  await expect(page.getByRole('region', { name: 'west' })).toContainText('Это слово звучит хорошо.');
+  await expect(fix).toBeHidden();
 
   // Another try drops the old score; silence is said plainly and nothing is blocked.
   answer = { status: 422, body: { error: { code: 'no_speech', message: '' } } };

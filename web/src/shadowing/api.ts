@@ -214,6 +214,7 @@ export interface SentenceScore {
 
 export interface Sound {
   phoneme: string;
+  letters: string | null;
   right: boolean;
   heard: string | null;
 }

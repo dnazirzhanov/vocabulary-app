@@ -27,7 +27,20 @@ const assessment = {
   grammar_score: 80,
   coherence_score: 70,
   overall_score: 71.6,
-  pronunciation_words: [{ word: 'green', accuracy_score: 92, error_type: 'None', phonemes: [] }],
+  pronunciation_words: [
+    { word: 'green', accuracy_score: 92, error_type: 'None', phonemes: [] },
+    {
+      word: 'very',
+      accuracy_score: 48,
+      error_type: 'Mispronunciation',
+      phonemes: [
+        { phoneme: 'v', letters: 'v', accuracy_score: 0, heard: 'w' },
+        { phoneme: 'e', letters: 'e', accuracy_score: 100 },
+        { phoneme: 'r', letters: 'r', accuracy_score: 100 },
+        { phoneme: 'ɪ', letters: 'y', accuracy_score: 100 },
+      ],
+    },
+  ],
   feedback_items: [
     {
       category: 'grammar',
@@ -144,6 +157,16 @@ test('fluency shows the answer with each pause and «эм» where it happened', 
   await expect(spoken.getByText('um', { exact: true })).toHaveCount(1);
   await expect(spoken.getByText('эм', { exact: true })).toHaveCount(0);
   await expect(page.getByText('Plan the next phrase before a pause.')).toBeVisible();
+});
+
+test('pronunciation opens on the worst word, with the sound heard and the one needed', async ({ page }) => {
+  await openFeedback(page);
+  await page.getByRole('button', { name: /Произношение/ }).click();
+  const fix = page.getByRole('region', { name: 'very' });
+  await expect(fix).toContainText('Слышноwкак в we→Нужноv');
+  await expect(fix).toContainText('Верхние зубы касаются нижней губы.');
+  await page.getByRole('button', { name: 'green 92%' }).click();
+  await expect(page.getByRole('region', { name: 'green' })).toContainText('Это слово звучит хорошо.');
 });
 
 test('vocabulary shows its word levels and quoted evidence', async ({ page }) => {

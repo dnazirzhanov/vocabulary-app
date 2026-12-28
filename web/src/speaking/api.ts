@@ -67,6 +67,8 @@ export interface PhonemeScore {
   accuracy_score: number;
   /** The sound heard instead, '' when it was left out (ADR 0110); absent when unknown. */
   heard?: string | null;
+  /** The word's letters that make this sound («th»), when known. */
+  letters?: string | null;
 }
 
 export interface PronunciationWord {
