@@ -116,7 +116,15 @@ def generate_feedback(
         problem_words = [w for w in pron_result.words if w.error_type not in ("None", "")]
         if problem_words:
             word_list = ", ".join(
-                f"{w.word!r} (error: {w.error_type}, accuracy: {w.accuracy_score:.0f}%)"
+                f"{w.word!r} (error: {w.error_type}, accuracy: {w.accuracy_score:.0f}%"
+                + "".join(
+                    f", said /{p.heard}/ instead of /{p.phoneme}/"
+                    if p.heard
+                    else f", left out /{p.phoneme}/"
+                    for p in w.phonemes
+                    if p.heard is not None
+                )
+                + ")"
                 for w in problem_words[:8]
             )
             evidence_parts.append(f"pronunciation_errors: [{word_list}]")

@@ -34,6 +34,10 @@ from app.services.speaking.transcription import TranscriptWord
 class PhonemeScore:
     phoneme: str
     accuracy_score: float
+    # Chivox (ADR 0110): the sound heard instead, "" when it was left out; None: right or unknown.
+    heard: str | None = None
+    # The word's letters that make this sound («th»), when known.
+    letters: str | None = None
 
 
 @dataclass(frozen=True)
@@ -50,6 +54,8 @@ class WordPronunciationScore:
     end_ms: int | None = None
     # Azure's prosody judgement of the break before this word («UnexpectedBreak»), when given.
     break_error: str | None = None
+    # Where the word starts in the sentence read, when known (Chivox).
+    text_start: int | None = None
 
 
 @dataclass(frozen=True)
@@ -111,6 +117,20 @@ def assess_free_speech(
 
     Miscue marking is off: the reference is the learner's own words, so a word Azure hears
     differently from Whisper is a transcription disagreement, not a word the learner skipped."""
+
+    def piece(clip: bytes, reference: str) -> PronunciationResult:
+        return _parse(_call(clip, _params(reference, miscue=False), api_key, region))
+
+    return free_speech(wav, words, total_ms, piece)
+
+
+def free_speech(
+    wav: bytes,
+    words: Sequence[TranscriptWord],
+    total_ms: int,
+    assess: Callable[[bytes, str], PronunciationResult],
+) -> PronunciationResult:
+    """Speech cut at its pauses, each piece assessed against its own words, as one result."""
     pieces = audio_mod.plan_pieces(words, total_ms)
     results: list[tuple[PronunciationResult, int]] = []
     for piece in pieces:
@@ -121,15 +141,15 @@ def assess_free_speech(
         if not reference:
             continue
         clip = audio_mod.slice_wav(wav, piece.start_ms, piece.end_ms)
-        data = _call(clip, _params(reference, miscue=False), api_key, region)
         try:
-            results.append((_shifted(_parse(data), piece.start_ms), piece.last - piece.first))
+            found = assess(clip, reference)
+            results.append((_shifted(found, piece.start_ms), piece.last - piece.first))
         except PronunciationError as exc:
-            # A piece Azure heard nothing in (noise, a cough) is left out, not scored as zero.
+            # A piece nothing was heard in (noise, a cough) is left out, not scored as zero.
             if exc.code != "no_speech":
                 raise
     if not results:
-        raise PronunciationError("no_speech", "Azure recognised no speech in the recording.")
+        raise PronunciationError("no_speech", "No speech was recognised in the recording.")
     return _combine(results, len(pieces))
 
 

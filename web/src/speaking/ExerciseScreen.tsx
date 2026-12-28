@@ -284,10 +284,7 @@ export function ExerciseScreen({ question: questionProp, onBack, onDone }: Exerc
           {submit.kind === 'done' &&
             submit.result.assessment?.pronunciation_words &&
             submit.result.assessment.pronunciation_words.length > 0 && (
-              <PronunciationBreakdown
-                words={submit.result.assessment.pronunciation_words}
-                pronunciationScore={submit.result.assessment.pronunciation_score}
-              />
+              <PronunciationBreakdown words={submit.result.assessment.pronunciation_words} />
             )}
 
           {submit.kind === 'done' && submit.result.assessment?.feedback_items && (

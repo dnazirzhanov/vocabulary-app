@@ -175,7 +175,7 @@ function detail(key: SkillKey, a: SpeakingAssessment): ReactNode {
   return (
     <>
       {key === 'pronunciation' && a.pronunciation_words.length > 0 && (
-        <PronunciationBreakdown words={a.pronunciation_words} pronunciationScore={a.pronunciation_score} />
+        <PronunciationBreakdown words={a.pronunciation_words} />
       )}
       {key === 'fluency' && <Fluency a={a} />}
       {key === 'vocabulary' && <Vocabulary evidence={ev} />}

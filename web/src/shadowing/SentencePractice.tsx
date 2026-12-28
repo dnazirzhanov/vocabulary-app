@@ -6,8 +6,8 @@
  *
  * «Вместе с видео» is classic shadowing: the whole part plays while the learner speaks along.
  *
- * Recordings stay on this device: nothing of a child's voice is sent. Finishing records that the
- * exercise was done, which ticks a group's task linking it (ADR 0096).
+ * A sentence just said is scored (ADR 0110): the recording goes to our server and on to Chivox, and
+ * we keep nothing of it. «Вместе с видео» stays on this device. Finishing records that the exercise was done, which ticks a group's task linking it (ADR 0096).
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -20,7 +20,10 @@ import { BackButton } from '../ui/BackButton.tsx';
 import { TappableText } from '../ui/TappableText.tsx';
 import { completeAttempt, createAttempt, getExerciseAudioUrl, type ShadowingExercise } from './api.ts';
 import { PauseIcon, PlayIcon } from './AudioPlayer.tsx';
+import { toneOf } from '../speaking/sounds.ts';
 import { GiveExercise } from './GiveExercise.tsx';
+import { SentenceResult } from './SentenceResult.tsx';
+import { useSentenceScore } from './useSentenceScore.ts';
 import { audioPlayer } from './youtube/audioPlayer.ts';
 import type { VideoPlayer } from './youtube/player.ts';
 import { useYouTube } from './youtube/useYouTube.ts';
@@ -96,6 +99,11 @@ export function SentencePractice({ exercise, onBack, onTogether }: Props) {
     chosenPhase === 'recording' && (recorder.state === 'stopped' || recorder.state === 'recording_interrupted')
       ? 'compare'
       : chosenPhase;
+  const scored = useSentenceScore(
+    exercise.id,
+    index,
+    mode === 'sentences' && phase === 'compare' ? recorder.recording : null,
+  );
   const [rate, setRate] = useState(savedRate);
   const [said, setSaid] = useState<Set<number>>(() => new Set());
   const [error, setError] = useState<string | null>(null);
@@ -117,6 +125,8 @@ export function SentencePractice({ exercise, onBack, onTogether }: Props) {
       : -1;
   const shown = following === -1 ? index : following;
   const sentence = sentences[shown];
+  // Said and heard by the server: how it was said takes the screen over.
+  const judged = scored !== null && sentence !== undefined && recorder.recording !== null;
 
   const clearAutoStop = () => {
     if (autoStop.current) clearTimeout(autoStop.current);
@@ -362,8 +372,32 @@ export function SentencePractice({ exercise, onBack, onTogether }: Props) {
 
   const step = phase === 'compare' ? 3 : phase === 'turn' || phase === 'starting' || phase === 'recording' ? 2 : 1;
 
+  const listenBoth = (
+    <>
+      <button type="button" className={styles.compareButton} onClick={original}>
+        <PlayIcon /> {t.shadowingOriginalLabel}
+      </button>
+      {recorder.recording && (
+        <button type="button" className={styles.compareButton} onClick={mine}>
+          <PlayIcon /> {t.spMe}
+        </button>
+      )}
+    </>
+  );
+  // Something to put right: saying it again is what we suggest, going on is beside it.
+  const again =
+    scored !== null &&
+    (scored.state === 'silent' ||
+      (scored.state === 'done' &&
+        (scored.result.score < 75 || scored.result.words.some((w) => toneOf(w.score, w.error) === 'poor'))));
+
   return (
-    <main className={styles.screen} data-mode={mode}>
+    <main
+      className={styles.screen}
+      data-mode={mode}
+      data-judged={judged || undefined}
+      data-video={youtube || undefined}
+    >
       <header className={styles.header}>
         <BackButton onClick={onBack} />
         <h1 className={styles.title}>{exercise.title}</h1>
@@ -392,19 +426,21 @@ export function SentencePractice({ exercise, onBack, onTogether }: Props) {
           <audio ref={audioRef} src={getExerciseAudioUrl(exercise.id)} preload="auto" />
         )}
 
-        <section className={styles.card} aria-live="polite" aria-label={t.spSentence(shown + 1, sentences.length)}>
-          {mode === 'sentences' && <p className={styles.eyebrow}>{t.spSentence(index + 1, sentences.length)}</p>}
-          {/* Tap a word for its meaning, as in Reading (ADR 0099); the words light up as they are said. */}
-          <TappableText
-            key={shown}
-            className={styles.sentence}
-            text={sentence?.text ?? ''}
-            kind="shadowing"
-            questionId={`${exercise.id}.${shown}`}
-            marked={spoken}
-            markClassName={styles.said}
-          />
-        </section>
+        {!judged && (
+          <section className={styles.card} aria-live="polite" aria-label={t.spSentence(shown + 1, sentences.length)}>
+            {mode === 'sentences' && <p className={styles.eyebrow}>{t.spSentence(index + 1, sentences.length)}</p>}
+            {/* Tap a word for its meaning, as in Reading (ADR 0099); the words light up as they are said. */}
+            <TappableText
+              key={shown}
+              className={styles.sentence}
+              text={sentence?.text ?? ''}
+              kind="shadowing"
+              questionId={`${exercise.id}.${shown}`}
+              marked={spoken}
+              markClassName={styles.said}
+            />
+          </section>
+        )}
       </div>
 
       <div className={styles.panel}>
@@ -421,7 +457,7 @@ export function SentencePractice({ exercise, onBack, onTogether }: Props) {
         {!canRecord && <p className={styles.note}>{inAppNow() ? t.micInAppBrowser : t.spNoMic}</p>}
         {mode === 'together' && <p className={styles.note}>{t.shadowingHeadphonesHint}</p>}
 
-        {mode === 'sentences' && (
+        {mode === 'sentences' && !judged && (
           <ol className={styles.steps} aria-hidden="true">
             <li data-on={step === 1 || undefined}>1 · {t.spListen}</li>
             <li data-on={step === 2 || undefined}>2 · {t.spYourTurn}</li>
@@ -429,17 +465,16 @@ export function SentencePractice({ exercise, onBack, onTogether }: Props) {
           </ol>
         )}
 
+        {judged && (
+          <SentenceResult text={sentence.text} scored={scored} recording={recorder.recording!.blob}>
+            {listenBoth}
+          </SentenceResult>
+        )}
+
         <div className={styles.controls}>
-          {phase === 'compare' && (
+          {phase === 'compare' && !judged && (
             <div className={styles.compare}>
-              <button type="button" className={styles.compareButton} onClick={original}>
-                <PlayIcon /> {t.shadowingOriginalLabel}
-              </button>
-              {recorder.recording && (
-                <button type="button" className={styles.compareButton} onClick={mine}>
-                  <PlayIcon /> {t.spMe}
-                </button>
-              )}
+              {listenBoth}
               {/* Straight to recording, in one press: to hear the original first, «Оригинал» is
                   right beside it (the owner, 26 November 2026). */}
               <button type="button" className={styles.compareButton} onClick={recordAgain}>
@@ -448,96 +483,111 @@ export function SentencePractice({ exercise, onBack, onTogether }: Props) {
             </div>
           )}
 
-          <button
-            type="button"
-            className={styles.main}
-            data-recording={phase === 'recording' || undefined}
-            disabled={loading || mainBusy || (!canRecord && needsMic)}
-            aria-busy={mainBusy || loading}
-            onClick={runMain}
-          >
-            <span className={styles.mainIcon} aria-hidden="true">
-              {mainKind === 'listen' ? (
-                <PlayIcon />
-              ) : mainKind === 'pause' || mainKind === 'stop' ? (
-                <PauseIcon />
-              ) : needsMic ? (
-                '●'
-              ) : (
-                '→'
-              )}
-            </span>
-            {MAIN_LABEL[mainKind]}
-          </button>
-
-          <div className={styles.secondary}>
-            {mode === 'sentences' && (
+          <div className={judged ? styles.pair : undefined}>
+            {judged && (
               <button
                 type="button"
-                className={styles.navButton}
-                disabled={index === 0}
-                aria-label={t.spPrevious}
-                onClick={() => goTo(index - 1)}
+                className={again ? styles.main : `${styles.main} ${styles.second}`}
+                onClick={recordAgain}
               >
-                ‹
+                <span className={styles.recDot} aria-hidden="true" /> {t.shadowingRetryBtn}
               </button>
             )}
-            <div className={styles.speed} role="group" aria-label={t.spSpeed}>
-              <button
-                type="button"
-                className={styles.speedButton}
-                disabled={rate <= MIN_RATE}
-                aria-label={t.spSlowerStep}
-                onClick={() => changeRate(-1)}
-              >
-                −
-              </button>
-              <button
-                type="button"
-                className={styles.speedValue}
-                aria-expanded={quickOpen}
-                aria-label={t.spSpeedNow(rateName(rate))}
-                onClick={() => setQuickOpen((open) => !open)}
-              >
-                {rateName(rate)}
-              </button>
-              {quickOpen && (
-                <div className={styles.quick} role="group" aria-label={t.spQuickSpeeds}>
-                  {QUICK_RATES.map((value) => (
-                    <button
-                      key={value}
-                      type="button"
-                      className={styles.quickRate}
-                      aria-pressed={value === rate}
-                      onClick={() => pickRate(value)}
-                    >
-                      {rateName(value)}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <button
-                type="button"
-                className={styles.speedButton}
-                disabled={rate >= MAX_RATE}
-                aria-label={t.spFasterStep}
-                onClick={() => changeRate(1)}
-              >
-                +
-              </button>
-            </div>
-            {mode === 'sentences' && (
-              <button
-                type="button"
-                className={styles.navButton}
-                disabled={index + 1 >= sentences.length}
-                aria-label={t.spFollowing}
-                onClick={() => goTo(index + 1)}
-              >
-                ›
-              </button>
-            )}
+            <button
+              type="button"
+              className={
+                judged && (again || scored.state === 'waiting') ? `${styles.main} ${styles.second}` : styles.main
+              }
+              data-recording={phase === 'recording' || undefined}
+              disabled={loading || mainBusy || (!canRecord && needsMic)}
+              aria-busy={mainBusy || loading}
+              onClick={runMain}
+            >
+              <span className={styles.mainIcon} aria-hidden="true">
+                {mainKind === 'listen' ? (
+                  <PlayIcon />
+                ) : mainKind === 'pause' || mainKind === 'stop' ? (
+                  <PauseIcon />
+                ) : needsMic ? (
+                  '●'
+                ) : (
+                  '→'
+                )}
+              </span>
+              {MAIN_LABEL[mainKind]}
+            </button>
           </div>
+
+          {!judged && (
+            <div className={styles.secondary}>
+              {mode === 'sentences' && (
+                <button
+                  type="button"
+                  className={styles.navButton}
+                  disabled={index === 0}
+                  aria-label={t.spPrevious}
+                  onClick={() => goTo(index - 1)}
+                >
+                  ‹
+                </button>
+              )}
+              <div className={styles.speed} role="group" aria-label={t.spSpeed}>
+                <button
+                  type="button"
+                  className={styles.speedButton}
+                  disabled={rate <= MIN_RATE}
+                  aria-label={t.spSlowerStep}
+                  onClick={() => changeRate(-1)}
+                >
+                  −
+                </button>
+                <button
+                  type="button"
+                  className={styles.speedValue}
+                  aria-expanded={quickOpen}
+                  aria-label={t.spSpeedNow(rateName(rate))}
+                  onClick={() => setQuickOpen((open) => !open)}
+                >
+                  {rateName(rate)}
+                </button>
+                {quickOpen && (
+                  <div className={styles.quick} role="group" aria-label={t.spQuickSpeeds}>
+                    {QUICK_RATES.map((value) => (
+                      <button
+                        key={value}
+                        type="button"
+                        className={styles.quickRate}
+                        aria-pressed={value === rate}
+                        onClick={() => pickRate(value)}
+                      >
+                        {rateName(value)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  className={styles.speedButton}
+                  disabled={rate >= MAX_RATE}
+                  aria-label={t.spFasterStep}
+                  onClick={() => changeRate(1)}
+                >
+                  +
+                </button>
+              </div>
+              {mode === 'sentences' && (
+                <button
+                  type="button"
+                  className={styles.navButton}
+                  disabled={index + 1 >= sentences.length}
+                  aria-label={t.spFollowing}
+                  onClick={() => goTo(index + 1)}
+                >
+                  ›
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </main>

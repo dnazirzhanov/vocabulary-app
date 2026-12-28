@@ -1,82 +1,59 @@
 /**
- * Shows word-by-word pronunciation accuracy from Azure PA (Chunk 4).
- * Each word is colour-coded by accuracy score:
- *   green  ≥ 80   good
- *   yellow 60–79  needs work
- *   red    < 60   mispronounced / missing
- *
- * Tapping a word reveals its phoneme breakdown.
+ * How each word of an answer was said (ADR 0110). An answer is long, so what to fix comes first:
+ * the word with a wrong sound (or the worst one), then the answer with only its weak words marked.
  */
 
 import { useState } from 'react';
 import { t } from '../i18n/index.ts';
 import type { PronunciationWord } from './api.ts';
+import { JudgedText } from './JudgedText.tsx';
+import { toneOf } from './sounds.ts';
+import { WordFix } from './WordFix.tsx';
 import styles from './PronunciationBreakdown.module.css';
 
 interface Props {
   words: PronunciationWord[];
-  pronunciationScore: number | null;
 }
 
-export function PronunciationBreakdown({ words, pronunciationScore }: Props) {
-  const [expanded, setExpanded] = useState<number | null>(null);
+export function PronunciationBreakdown({ words }: Props) {
+  const [chosen, setChosen] = useState<number | null>(null);
 
   if (words.length === 0) {
     return <p className={styles.empty}>{t.speakingNeedMoreSpeech}</p>;
   }
 
+  const said = words.filter((w) => w.error_type !== 'Insertion');
+  const wrong = (at: number) => said[at].phonemes.some((p) => p.heard != null);
+  const judged = said.map((w, i) => ({
+    before: i ? ' ' : '',
+    text: w.word,
+    score: w.accuracy_score,
+    tone: toneOf(w.accuracy_score, w.error_type),
+    missed: w.error_type === 'Omission',
+  }));
+  // Red only where we can say what went wrong; other weak words are underlined, the rest plain.
+  const marked = judged.map((w, at) => ({
+    ...w,
+    tone: wrong(at) ? ('poor' as const) : w.tone === 'poor' ? ('fair' as const) : ('good' as const),
+  }));
+  const worst = judged
+    .map((w, at) => ({ ...w, at }))
+    .filter((w) => w.tone !== 'good')
+    .sort((a, b) => Number(wrong(b.at)) - Number(wrong(a.at)) || a.score - b.score)[0];
+  const shown = chosen ?? worst?.at ?? null;
+
   return (
     <div className={styles.root}>
-      <div className={styles.header}>
-        <span className={styles.label}>{t.speakingPronunciationResult}</span>
-        {pronunciationScore !== null && (
-          <span className={styles.score}>{t.speakingPronunciationScore(pronunciationScore)}</span>
-        )}
-      </div>
-
-      <p className={styles.wordLabel}>{t.speakingWordAccuracy}</p>
-      <div className={styles.words}>
-        {words.map((w, i) => (
-          <button
-            key={i}
-            type="button"
-            className={`${styles.word} ${accuracyClass(w.accuracy_score, w.error_type)}`}
-            onClick={() => setExpanded(expanded === i ? null : i)}
-            aria-expanded={expanded === i}
-            aria-label={`${w.word} ${Math.round(w.accuracy_score)}%`}
-          >
-            <span className={styles.wordText}>{w.word}</span>
-            <span className={styles.wordScore}>{Math.round(w.accuracy_score)}</span>
-          </button>
-        ))}
-      </div>
-
-      {expanded !== null && words[expanded] && (
-        <div className={styles.phonemePanel} role="region" aria-label="Phoneme breakdown">
-          <p className={styles.phonemeWord}>{words[expanded].word}</p>
-          {words[expanded].error_type !== 'None' && words[expanded].error_type !== '' && (
-            <p className={styles.errorType}>{words[expanded].error_type}</p>
-          )}
-          <div className={styles.phonemes}>
-            {words[expanded].phonemes.map((ph, j) => (
-              <span
-                key={j}
-                className={`${styles.phoneme} ${accuracyClass(ph.accuracy_score, 'None')}`}
-                title={`${ph.phoneme}: ${Math.round(ph.accuracy_score)}%`}
-              >
-                {ph.phoneme}
-              </span>
-            ))}
-          </div>
-        </div>
+      {shown !== null && judged[shown] && (
+        <WordFix
+          key={shown}
+          word={judged[shown].text}
+          tone={judged[shown].tone}
+          missed={judged[shown].missed}
+          sounds={said[shown].phonemes}
+        />
       )}
+      <JudgedText words={marked} chosen={shown} onChoose={setChosen} size="body" />
     </div>
   );
-}
-
-function accuracyClass(score: number, errorType: string): string {
-  if (errorType === 'Missing') return styles.missing;
-  if (score >= 80) return styles.good;
-  if (score >= 60) return styles.fair;
-  return styles.poor;
 }

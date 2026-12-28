@@ -22,7 +22,6 @@ const LEFT: Record<string, number> = {
   'speaking/EvaluationScreen.module.css': 1,
   'speaking/ExerciseScreen.module.css': 8,
   'speaking/FeedbackList.module.css': 7,
-  'speaking/PronunciationBreakdown.module.css': 10,
   'speaking/ScoreGrid.module.css': 9,
 };
 

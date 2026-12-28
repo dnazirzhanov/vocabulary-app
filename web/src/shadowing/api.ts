@@ -195,3 +195,57 @@ export async function saveAttempt(
   await uploadAttemptAudio(attempt.id, recording.blob, recording.mimeType, Math.round(recording.durationMs));
   return completeAttempt(attempt.id);
 }
+
+/** How a sentence was said (ADR 0110). */
+export interface ScoredWord {
+  word: string;
+  score: number;
+  error: 'Mispronunciation' | 'Omission' | 'Insertion' | null;
+  text_start: number | null;
+  start_ms: number | null;
+  end_ms: number | null;
+  name_sounds: boolean;
+}
+
+export interface SentenceScore {
+  score: number;
+  words: ScoredWord[];
+}
+
+export interface Sound {
+  phoneme: string;
+  letters: string | null;
+  right: boolean;
+  heard: string | null;
+}
+
+/** The server's refusal, by its code (`no_speech`, `scoring_off`…). */
+export class ScoringError extends Error {}
+
+async function check<T>(path: string, recording: { blob: Blob; mimeType: string }, fields = {}): Promise<T> {
+  const form = new FormData();
+  form.append('file', new Blob([recording.blob], { type: recording.mimeType }), recordingFileName(recording.mimeType));
+  for (const [name, value] of Object.entries(fields)) form.append(name, String(value));
+  const res = await fetch(`${apiBase}/shadowing/exercises/${path}`, {
+    method: 'POST',
+    headers: await authHeaders(),
+    body: form,
+    signal: AbortSignal.timeout(40_000),
+  });
+  if (res.ok) return res.json();
+  const body = (await res.json().catch(() => null)) as { error?: { code?: string } } | null;
+  throw new ScoringError(body?.error?.code ?? 'http_error');
+}
+
+export const scoreSentence = (exerciseId: string, index: number, recording: { blob: Blob; mimeType: string }) =>
+  check<SentenceScore>(`${exerciseId}/sentences/${index}/score`, recording);
+
+export const wordSounds = (
+  exerciseId: string,
+  index: number,
+  recording: { blob: Blob; mimeType: string },
+  { word, start_ms, end_ms }: ScoredWord,
+) =>
+  check<{ sounds: Sound[] }>(`${exerciseId}/sentences/${index}/sounds`, recording, { word, start_ms, end_ms }).then(
+    (found) => found.sounds,
+  );

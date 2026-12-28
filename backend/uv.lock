@@ -2560,6 +2560,7 @@ dependencies = [
     { name = "spacy" },
     { name = "sqlalchemy" },
     { name = "uvicorn", extra = ["standard"] },
+    { name = "websockets" },
     { name = "yt-dlp" },
 ]
 
@@ -2590,6 +2591,7 @@ requires-dist = [
     { name = "spacy", specifier = ">=3.7,<4" },
     { name = "sqlalchemy", specifier = ">=2.1.6" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.54.0" },
+    { name = "websockets", specifier = ">=17.3" },
     { name = "yt-dlp", specifier = ">=2026.8.19" },
 ]
 

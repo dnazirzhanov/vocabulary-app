@@ -11,7 +11,8 @@ from app.core.auth import CurrentUser, DbSession
 from app.core.clock import Now
 from app.core.config import Settings, get_settings
 from app.core.errors import ApiError
-from app.core.ratelimit import limit_youtube_captions
+from app.core.logging import logger
+from app.core.ratelimit import limit_shadowing_checks, limit_youtube_captions
 from app.models import ShadowingExercise, User
 from app.schemas.shadowing import (
     AttemptListItem,
@@ -21,7 +22,11 @@ from app.schemas.shadowing import (
     ExerciseOut,
     ExercisePatch,
     ExerciseStatusOut,
+    ScoredWordOut,
     SentenceOut,
+    SentenceScoreOut,
+    SoundOut,
+    WordSoundsOut,
     YouTubeCheckIn,
     YouTubeTranscriptIn,
     YouTubeTranscriptOut,
@@ -31,6 +36,9 @@ from app.services.shadowing import attempts as attempts_svc
 from app.services.shadowing import captions as captions_svc
 from app.services.shadowing import exercises as exercises_svc
 from app.services.shadowing import youtube as youtube_svc
+from app.services.speaking import chivox
+from app.services.speaking.audio import AudioConversionError, to_wav_16k_mono
+from app.services.speaking.pronunciation import PronunciationError
 from app.services.speaking.storage import get_storage
 
 router = APIRouter(tags=["shadowing"])
@@ -150,6 +158,114 @@ def get_exercise_audio(
         ex.audio_mime_type or "audio/mpeg",
         range_header,
         cache="public, max-age=3600",
+    )
+
+
+# ── How a sentence was said (ADR 0110) ────────────────────────────────────────────
+
+# A learner waits at the screen: past this the sentence simply goes without a score.
+_SCORE_WAIT_S = 8.0
+
+
+def _said(
+    db: DbSession,
+    user: CurrentUser,
+    settings: Settings,
+    exercise_id: uuid.UUID,
+    index: int,
+    file: UploadFile,
+) -> tuple[chivox.Account, str, bytes]:
+    """Who assesses, the exercise's own sentence and the recording as WAV; nothing is kept."""
+    account = chivox.account(settings)
+    if account is None:
+        raise ApiError(503, "scoring_off", "Pronunciation scoring is not set up")
+    ex = exercises_svc.by_id(db, exercise_id)
+    if ex is None or not ex.is_active or not youtube_svc.may_open(db, user, ex):
+        raise ApiError(404, "exercise_not_found", "Exercise not found")
+    sentences = ex.sentences or []
+    if not 0 <= index < len(sentences):
+        raise ApiError(404, "sentence_not_found", "Sentence not found")
+    text = str(sentences[index]["text"])
+    # The assessment takes seconds: the database connection goes back meanwhile.
+    db.close()
+    content = file.file.read(settings.speaking_max_audio_bytes + 1)
+    if len(content) > settings.speaking_max_audio_bytes:
+        raise ApiError(413, "audio_too_large", "Recording exceeds maximum allowed size")
+    try:
+        return account, text, to_wav_16k_mono(content, timeout_s=15)
+    except AudioConversionError as exc:
+        raise ApiError(422, "audio_unreadable", "Could not read the recording") from exc
+
+
+def _scoring_error(exc: PronunciationError) -> ApiError:
+    if exc.code == "no_speech":
+        return ApiError(422, "no_speech", "No speech was heard")
+    logger.warning("Shadowing score failed: %s", exc.code)
+    return ApiError(503, "scoring_unavailable", "Pronunciation scoring is unavailable now")
+
+
+@router.post(
+    "/shadowing/exercises/{exercise_id}/sentences/{index}/score",
+    dependencies=[Depends(limit_shadowing_checks)],
+)
+def score_sentence(
+    exercise_id: uuid.UUID,
+    index: int,
+    db: DbSession,
+    user: CurrentUser,
+    settings: DepSettings,
+    file: Annotated[UploadFile, File()],
+) -> SentenceScoreOut:
+    account, text, wav = _said(db, user, settings, exercise_id, index, file)
+    try:
+        found = chivox.assess_sentence(account, wav, text, wait_s=_SCORE_WAIT_S)
+    except PronunciationError as exc:
+        raise _scoring_error(exc) from exc
+    return SentenceScoreOut(
+        score=round(found.pronunciation_score),
+        words=[
+            ScoredWordOut(
+                word=w.word,
+                score=round(w.accuracy_score),
+                error=None if w.error_type == "None" else w.error_type,
+                text_start=w.text_start,
+                start_ms=w.start_ms,
+                end_ms=w.end_ms,
+                name_sounds=chivox.worth_naming(w),
+            )
+            for w in found.words
+        ],
+    )
+
+
+@router.post(
+    "/shadowing/exercises/{exercise_id}/sentences/{index}/sounds",
+    dependencies=[Depends(limit_shadowing_checks)],
+)
+def word_sounds(
+    exercise_id: uuid.UUID,
+    index: int,
+    db: DbSession,
+    user: CurrentUser,
+    settings: DepSettings,
+    file: Annotated[UploadFile, File()],
+    word: Annotated[str, Form(min_length=2, max_length=40)],
+    start_ms: Annotated[int, Form(ge=0, le=60_000)],
+    end_ms: Annotated[int, Form(ge=0, le=60_000)],
+) -> WordSoundsOut:
+    """The sounds of one word of the recording just scored, each right or what was heard."""
+    account, text, wav = _said(db, user, settings, exercise_id, index, file)
+    if word.lower() not in re.findall(r"[a-z]+", text.lower()) or end_ms <= start_ms:
+        raise ApiError(422, "word_not_found", "That word is not in the sentence")
+    try:
+        named = chivox.sounds(account, wav, word, start_ms, end_ms, wait_s=_SCORE_WAIT_S)
+    except PronunciationError as exc:
+        raise _scoring_error(exc) from exc
+    return WordSoundsOut(
+        sounds=[
+            SoundOut(phoneme=p.phoneme, letters=p.letters, right=p.heard is None, heard=p.heard)
+            for p in named
+        ]
     )
 
 

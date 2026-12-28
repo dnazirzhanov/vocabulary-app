@@ -96,6 +96,20 @@ def limit_speaking_sessions(
     )
 
 
+def limit_shadowing_checks(
+    user: CurrentUser, settings: Annotated[Settings, Depends(get_settings)]
+) -> None:
+    """Each scored sentence or word is one call to Chivox (ADR 0110)."""
+    _check(
+        "shadowing_checks",
+        user.id,
+        settings.shadowing_checks_per_day,
+        "Too many sentences checked today; try again tomorrow",
+        window=24 * 60 * 60,
+        code="shadowing_check_limit",
+    )
+
+
 def limit_writing_submissions(
     user: CurrentUser, settings: Annotated[Settings, Depends(get_settings)]
 ) -> None:

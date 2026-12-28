@@ -310,7 +310,12 @@ def _to_assessment_out(
             accuracy_score=w["accuracy_score"],
             error_type=w.get("error_type", "None"),
             phonemes=[
-                PhonemeScoreOut(phoneme=p["phoneme"], accuracy_score=p["accuracy_score"])
+                PhonemeScoreOut(
+                    phoneme=p["phoneme"],
+                    accuracy_score=p["accuracy_score"],
+                    heard=p.get("heard"),
+                    letters=p.get("letters"),
+                )
                 for p in (w.get("phonemes") or [])
             ],
         )

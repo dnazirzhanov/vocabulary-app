@@ -113,6 +113,12 @@ def slice_wav(wav_bytes: bytes, start_ms: int, end_ms: int) -> bytes:
     return _wav(pcm[lo:hi])
 
 
+def with_silence(wav_bytes: bytes, ms: int) -> bytes:
+    """The WAV with this much silence before and after."""
+    silence = b"\x00\x00" * (SAMPLE_RATE * ms // 1000)
+    return _wav(silence + _pcm(wav_bytes) + silence)
+
+
 @dataclass(frozen=True)
 class Piece:
     """A stretch of free speech short enough for one Azure call."""
