@@ -137,6 +137,13 @@ Optional tuning (defaults shown):
 fly secrets set SPEAKING_SESSIONS_PER_DAY=10 --app slovar-kg
 ```
 
+Chivox (ADR 0110) assesses pronunciation when both keys are set, in Speaking and Shadowing; without them, or when
+it fails, Speaking uses Azure and Shadowing shows no score. The keys go in on stdin, never on the command line:
+```
+fly secrets import --app slovar-kg   # CHIVOX_APP_KEY=…  CHIVOX_SECRET_KEY=…
+fly secrets unset CHIVOX_APP_KEY CHIVOX_SECRET_KEY --app slovar-kg   # off
+```
+
 The worker polls for jobs every 2 s. Check its logs with `fly logs --app slovar-kg -i <worker-machine-id>`.
 
 ### 3b. A new REMINDERS_TOKEN (if it was never copied)

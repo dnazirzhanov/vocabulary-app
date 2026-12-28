@@ -65,6 +65,8 @@ export interface SpeakingAudioAsset {
 export interface PhonemeScore {
   phoneme: string;
   accuracy_score: number;
+  /** The sound heard instead, '' when it was left out (ADR 0110); absent when unknown. */
+  heard?: string | null;
 }
 
 export interface PronunciationWord {

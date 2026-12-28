@@ -104,6 +104,24 @@
   background: var(--color-highlight);
 }
 
+/* How a word was said (ADR 0110): an underline too, so colour isn't the only sign. */
+.fair,
+.poor {
+  text-decoration: underline 3px;
+  text-underline-offset: 5px;
+}
+
+.fair {
+  text-decoration-style: dotted;
+  text-decoration-color: var(--color-primary);
+}
+
+.poor {
+  color: var(--color-error);
+  text-decoration-style: wavy;
+  text-decoration-thickness: 2px;
+}
+
 .steps {
   display: flex;
   justify-content: center;

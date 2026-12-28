@@ -19,7 +19,8 @@ import logging
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime
-from typing import cast
+from functools import partial
+from typing import Literal, cast
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -31,9 +32,9 @@ from app.models.speaking import (
     SpeakingJob,
     SpeakingSession,
 )
+from app.services.speaking import chivox, recovery
 from app.services.speaking import jobs as jobs_svc
 from app.services.speaking import questions as questions_svc
-from app.services.speaking import recovery
 from app.services.speaking.audio import AudioConversionError, to_wav_16k_mono
 from app.services.speaking.coherence import CoherenceError, CoherenceResult, assess_coherence
 from app.services.speaking.coherence import meets_minimum_evidence as coherence_min_evidence
@@ -73,6 +74,7 @@ def run_assess_job(
     openai_api_key: str | None,
     azure_speech_key: str | None = None,
     azure_speech_region: str = "westeurope",
+    chivox_account: chivox.Account | None = None,
     language_tool_url: str | None = None,
     now: datetime,
 ) -> None:
@@ -121,7 +123,7 @@ def run_assess_job(
     pron_skip: str | None = None
 
     wav: bytes | None = None
-    if not azure_speech_key:
+    if not azure_speech_key and chivox_account is None:
         pron_skip = "no_key"
     elif is_pronunciation and not reference_text:
         pron_skip = "no_reference_text"
@@ -139,9 +141,17 @@ def run_assess_job(
         )
         # Read aloud is scored against the sentence itself, so it needs no transcript: run it now.
         read_aloud_fut: Future[PronunciationResult] | None = None
-        if wav is not None and is_pronunciation and reference_text and azure_speech_key:
+        if wav is not None and is_pronunciation and reference_text:
             read_aloud_fut = pool.submit(
-                assess_read_aloud, wav, reference_text, azure_speech_key, azure_speech_region
+                _first_that_works,
+                partial(chivox.assess_read_aloud, chivox_account, wav, reference_text)
+                if chivox_account
+                else None,
+                partial(
+                    assess_read_aloud, wav, reference_text, azure_speech_key, azure_speech_region
+                )
+                if azure_speech_key
+                else None,
             )
 
         try:
@@ -157,7 +167,7 @@ def run_assess_job(
             transcript_error = f"transcription_error:{type(exc).__name__}"
 
         if read_aloud_fut is not None:
-            pron_result, pron_skip = _azure_outcome(read_aloud_fut.result)
+            pron_result, pron_skip = _pronunciation_outcome(read_aloud_fut.result)
 
     if transcript_result is None:
         _fail_session(db, session, job, transcript_error or "transcription_failed:unknown", now)
@@ -171,15 +181,17 @@ def run_assess_job(
 
     # Free speech is scored against the learner's own words, piece by piece (≤ 28 s each, as
     # Azure's REST API requires), so it runs after Whisper. Too little speech: no call at all.
-    if wav is not None and not is_pronunciation and azure_speech_key:
+    if wav is not None and not is_pronunciation:
         if pronunciation_min_evidence(spoken_count, duration_ms):
-            pron_result, pron_skip = _azure_outcome(
-                lambda: assess_free_speech(
-                    wav,
-                    transcript_result.words,
-                    duration_ms,
-                    azure_speech_key,
-                    azure_speech_region,
+            said = (wav, transcript_result.words, duration_ms)
+            pron_result, pron_skip = _pronunciation_outcome(
+                lambda: _first_that_works(
+                    partial(chivox.assess_free_speech, chivox_account, *said)
+                    if chivox_account
+                    else None,
+                    partial(assess_free_speech, *said, azure_speech_key, azure_speech_region)
+                    if azure_speech_key
+                    else None,
                 )
             )
         else:
@@ -309,7 +321,11 @@ def run_assess_job(
                     "end_ms": w.end_ms,
                     **({"break_error": w.break_error} if w.break_error else {}),
                     "phonemes": [
-                        {"phoneme": p.phoneme, "accuracy_score": p.accuracy_score}
+                        {
+                            "phoneme": p.phoneme,
+                            "accuracy_score": p.accuracy_score,
+                            **({"heard": p.heard} if p.heard is not None else {}),
+                        }
                         for p in w.phonemes
                     ],
                 }
@@ -436,13 +452,19 @@ def _fluency(
         if w.start_ms is not None and w.end_ms is not None
     ]
     use_azure = len(azure_words) >= 0.6 * max(1, sum(1 for w in said if not is_filler(w.text)))
+    # Chivox's own fluency score is on another scale, never compared with ours: its word times only.
+    by: Literal["azure", "chivox"] = (
+        "chivox" if pron and pron.raw.get("provider") == "chivox" else "azure"
+    )
     h = analyse(
         azure_words if use_azure else said,
         transcript_words=said,
         wav=wav,
-        source="azure" if use_azure else "whisper",
+        source=by if use_azure else "whisper",
     )
-    score, evidence = score_fluency(h, pron.fluency_score if pron and use_azure else None)
+    score, evidence = score_fluency(
+        h, pron.fluency_score if pron and use_azure and by == "azure" else None
+    )
     pause_ms = sum(p.ms for p in h.pauses)
     return FluencyResult(
         wpm=float(evidence["wpm"]),  # type: ignore[arg-type]
@@ -458,17 +480,35 @@ def _fluency(
     )
 
 
-def _azure_outcome(
+def _first_that_works(
+    by_chivox: Callable[[], PronunciationResult] | None,
+    by_azure: Callable[[], PronunciationResult] | None,
+) -> PronunciationResult:
+    """Chivox when it is on; Azure when it is off, busy, refused or down (ADR 0110)."""
+    if by_chivox is not None:
+        try:
+            return by_chivox()
+        except Exception as exc:
+            code = exc.code if isinstance(exc, PronunciationError) else type(exc).__name__
+            log.warning("Chivox failed (%s)", code)
+            if by_azure is None:
+                raise PronunciationError(f"chivox_{code}", "Chivox failed.") from exc
+    if by_azure is None:
+        raise PronunciationError("no_key", "No pronunciation service is set up.")
+    return by_azure()
+
+
+def _pronunciation_outcome(
     run: Callable[[], PronunciationResult],
 ) -> tuple[PronunciationResult | None, str | None]:
-    """An Azure call's result, or why there is none. Azure failing never fails the session."""
+    """The assessment, or why there is none. Its failure never fails the session."""
     try:
         return run(), None
     except PronunciationError as exc:
-        log.warning("Azure PA failed (non-fatal): %s", exc)
+        log.warning("Pronunciation assessment failed (non-fatal): %s", exc)
         return None, f"azure:{exc.code}"
     except Exception as exc:
-        log.warning("Azure PA unexpected error (non-fatal): %s", exc)
+        log.warning("Pronunciation assessment unexpected error (non-fatal): %s", exc)
         return None, f"azure_error:{type(exc).__name__}"
 
 

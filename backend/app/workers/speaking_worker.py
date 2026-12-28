@@ -23,8 +23,8 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.db import get_engine
+from app.services.speaking import chivox, recovery
 from app.services.speaking import jobs as jobs_svc
-from app.services.speaking import recovery
 from app.services.speaking.orchestration import run_assess_job
 from app.services.speaking.storage import StorageClient, get_storage
 
@@ -49,6 +49,8 @@ def run_worker(poll_interval: float = POLL_INTERVAL_SECONDS) -> None:
 
     if not settings.openai_api_key:
         log.warning("OPENAI_API_KEY is not set; transcription and LLM assessment will fail.")
+    chivox_account = chivox.account(settings)
+    log.info("Chivox pronunciation assessment: %s", "on" if chivox_account else "off")
     if not settings.azure_speech_key:
         log.warning("AZURE_SPEECH_KEY is not set; pronunciation assessments will be skipped.")
     if settings.language_tool_url:
@@ -67,6 +69,7 @@ def run_worker(poll_interval: float = POLL_INTERVAL_SECONDS) -> None:
             settings.azure_speech_key,
             settings.azure_speech_region,
             settings.language_tool_url,
+            chivox_account,
         )
         if not did_work:
             time.sleep(poll_interval)
@@ -91,6 +94,7 @@ def _process_one(
     azure_speech_key: str | None,
     azure_speech_region: str,
     language_tool_url: str | None = None,
+    chivox_account: chivox.Account | None = None,
 ) -> bool:
     """Claim and process one job. Returns True if a job was processed, False if queue was empty."""
     with Session(engine) as db:
@@ -117,6 +121,7 @@ def _process_one(
                     azure_speech_key=azure_speech_key,
                     azure_speech_region=azure_speech_region,
                     language_tool_url=language_tool_url,
+                    chivox_account=chivox_account,
                     now=now,
                 )
             else:

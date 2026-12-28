@@ -105,6 +105,36 @@ class CreateAttemptIn(BaseModel):
     exercise_id: uuid.UUID
 
 
+class ScoredWordOut(BaseModel):
+    word: str
+    score: int
+    # None: said right; else Mispronunciation | Omission | Insertion.
+    error: Literal["Mispronunciation", "Omission", "Insertion"] | None
+    # Where the word starts in the sentence's text, when known.
+    text_start: int | None
+    # Where it was said in the recording.
+    start_ms: int | None
+    end_ms: int | None
+    # A weak word whose sounds are worth asking for (`/sounds`).
+    name_sounds: bool
+
+
+class SentenceScoreOut(BaseModel):
+    score: int
+    words: list[ScoredWordOut]
+
+
+class SoundOut(BaseModel):
+    phoneme: str
+    right: bool
+    # The sound heard instead, "" when it was left out.
+    heard: str | None
+
+
+class WordSoundsOut(BaseModel):
+    sounds: list[SoundOut]
+
+
 class AttemptOut(BaseModel):
     id: uuid.UUID
     exercise_id: uuid.UUID

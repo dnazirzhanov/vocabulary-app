@@ -99,6 +99,13 @@ class Settings(BaseSettings):
     azure_speech_key: str | None = None
     # Azure region for pronunciation assessment. Must be an EU region (GDPR requirement).
     azure_speech_region: str = "westeurope"
+    # Chivox (ADR 0110): with both keys set it assesses pronunciation in Speaking (Azure stays the
+    # fallback) and scores Shadowing sentences.
+    chivox_app_key: SecretStr | None = None
+    chivox_secret_key: SecretStr | None = None
+    chivox_host: str = "cloud.chivox.com"
+    # Checks of Shadowing sentences and words one learner may ask for per day.
+    shadowing_checks_per_day: int = 300
     # New words and examples one learner may have spoken per day (each one a paid call, ADR 0070).
     pronunciations_per_day: int = 500
     # Identifier for the speaking worker instance; used in claimed_by for observability.

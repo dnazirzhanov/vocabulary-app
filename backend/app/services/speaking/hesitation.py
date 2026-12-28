@@ -71,7 +71,7 @@ class Hesitations:
     pauses: list[Pause]
     words: int  # spoken words, fillers excluded
     span_ms: int  # first word's start to last word's end
-    source: Literal["azure", "whisper"]
+    source: Literal["azure", "chivox", "whisper"]
     audio: bool  # whether the audio itself was analysed (False: word gaps only)
 
     @property
@@ -129,7 +129,7 @@ def analyse(
     *,
     transcript_words: list[TimedWord] | None = None,
     wav: bytes | None = None,
-    source: Literal["azure", "whisper"] = "whisper",
+    source: Literal["azure", "chivox", "whisper"] = "whisper",
 ) -> Hesitations:
     """Find the pauses between `words` (timed, in order); `transcript_words` (Whisper's, with
     punctuation and fillers) say where sentences end and where Whisper heard a filler."""

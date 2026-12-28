@@ -15,6 +15,7 @@ os.environ["DATABASE_URL"] = os.environ.get(
 # itself, so it is blanked too; a test that needs one sets it with monkeypatch.
 os.environ["GENERATION_PROVIDER"] = "demo"
 os.environ["DEEPSEEK_API_KEY"] = ""
+os.environ["CHIVOX_APP_KEY"] = os.environ["CHIVOX_SECRET_KEY"] = ""  # ADR 0110: the same
 # The ready-made course is hidden in production (ADR 0093); the suite still proves it works.
 os.environ["COURSE_DECKS"] = "true"
 

@@ -1,0 +1,51 @@
+.note,
+.word,
+.score {
+  margin: 0;
+  text-align: center;
+}
+
+.note {
+  color: var(--color-text-muted);
+  font-size: var(--text-meta);
+}
+
+.note[data-waiting] {
+  animation: breathe 1.4s ease-in-out infinite;
+}
+
+@keyframes breathe {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.score {
+  font-size: var(--text-option);
+  font-weight: var(--weight-display);
+}
+
+.label {
+  color: var(--color-text-muted);
+  font-size: var(--text-meta);
+  font-weight: var(--weight-strong);
+}
+
+.word {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 var(--space-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .note[data-waiting] {
+    animation: none;
+  }
+}

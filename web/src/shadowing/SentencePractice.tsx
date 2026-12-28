@@ -6,8 +6,8 @@
  *
  * «Вместе с видео» is classic shadowing: the whole part plays while the learner speaks along.
  *
- * Recordings stay on this device: nothing of a child's voice is sent. Finishing records that the
- * exercise was done, which ticks a group's task linking it (ADR 0096).
+ * A sentence just said is scored (ADR 0110): the recording goes to our server and on to Chivox, and
+ * we keep nothing of it. «Вместе с видео» stays on this device. Finishing records that the exercise was done, which ticks a group's task linking it (ADR 0096).
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -21,6 +21,8 @@ import { TappableText } from '../ui/TappableText.tsx';
 import { completeAttempt, createAttempt, getExerciseAudioUrl, type ShadowingExercise } from './api.ts';
 import { PauseIcon, PlayIcon } from './AudioPlayer.tsx';
 import { GiveExercise } from './GiveExercise.tsx';
+import { SentenceScore, toneOf } from './SentenceScore.tsx';
+import { useSentenceScore } from './useSentenceScore.ts';
 import { audioPlayer } from './youtube/audioPlayer.ts';
 import type { VideoPlayer } from './youtube/player.ts';
 import { useYouTube } from './youtube/useYouTube.ts';
@@ -96,6 +98,21 @@ export function SentencePractice({ exercise, onBack, onTogether }: Props) {
     chosenPhase === 'recording' && (recorder.state === 'stopped' || recorder.state === 'recording_interrupted')
       ? 'compare'
       : chosenPhase;
+  const scored = useSentenceScore(
+    exercise.id,
+    index,
+    mode === 'sentences' && phase === 'compare' ? recorder.recording : null,
+  );
+  /** How the word at this place in the sentence was said, once it is known. */
+  const wordClass = (start: number, end: number) => {
+    if (scored?.state !== 'done') return undefined;
+    // By overlap: our text may split one of theirs («it’s» is drawn as «it» and «s»).
+    const word = scored.result.words.find(
+      (w) => w.text_start !== null && w.text_start < end && w.text_start + w.word.length > start,
+    );
+    const tone = word && toneOf(word);
+    return tone && tone !== 'good' ? styles[tone] : undefined;
+  };
   const [rate, setRate] = useState(savedRate);
   const [said, setSaid] = useState<Set<number>>(() => new Set());
   const [error, setError] = useState<string | null>(null);
@@ -401,8 +418,9 @@ export function SentencePractice({ exercise, onBack, onTogether }: Props) {
             text={sentence?.text ?? ''}
             kind="shadowing"
             questionId={`${exercise.id}.${shown}`}
-            marked={spoken}
+            marked={scored?.state === 'done' ? 0 : spoken}
             markClassName={styles.said}
+            wordClass={wordClass}
           />
         </section>
       </div>
@@ -428,6 +446,8 @@ export function SentencePractice({ exercise, onBack, onTogether }: Props) {
             <li data-on={step === 3 || undefined}>3 · {t.spCompare}</li>
           </ol>
         )}
+
+        {scored && <SentenceScore scored={scored} />}
 
         <div className={styles.controls}>
           {phase === 'compare' && (

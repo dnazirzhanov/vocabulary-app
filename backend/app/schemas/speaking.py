@@ -43,6 +43,8 @@ class TranscriptWordOut(BaseModel):
 class PhonemeScoreOut(BaseModel):
     phoneme: str
     accuracy_score: float
+    # The sound heard instead, "" when it was left out (Chivox, ADR 0110).
+    heard: str | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class PronunciationWordOut(BaseModel):
